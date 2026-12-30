@@ -10,7 +10,7 @@ if %errorlevel% neq 0 (
     timeout /t 5 /nobreak >nul
 )
 
-echo Iniciando painel web em http://127.0.0.1:8765 ...
+echo Iniciando painel web em http://127.0.0.1:8765 (Rede local / Celular: porta 8765) ...
 start "" http://127.0.0.1:8765
-python -m uvicorn dota_assistant.web_app:app --host 127.0.0.1 --port 8765
+python -m uvicorn dota_assistant.web_app:app --host 0.0.0.0 --port 8765
 pause

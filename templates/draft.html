@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Draft & Counters · Dota 2 AI Assistant{% endblock %}
+{% block content %}
+
+<div class="mb-5">
+  <h1 class="text-2xl font-bold text-white">Draft & Counters (com a sua Hero Pool)</h1>
+  <p class="text-xs text-slate-400 mt-1">Puxa seus heróis mais jogados nos últimos 90 dias + matchups ao vivo do OpenDota (sempre no patch atual).</p>
+</div>
+
+<!-- Seleção de inimigos -->
+<div class="card rounded-xl p-5 mb-6">
+  <h2 class="text-sm font-semibold text-white mb-3">Selecione até 5 heróis inimigos</h2>
+  <div class="flex flex-wrap gap-2 mb-4">
+    {% for e in selected_enemies %}
+    <span class="px-3 py-1 rounded-full bg-red-500/20 border border-red-500/40 text-red-200 text-xs font-semibold flex items-center gap-2">
+      {{ e.name }}
+      <button type="button" onclick="removeEnemy({{ e.hero_id }})" class="text-red-300 hover:text-white font-bold">✕</button>
+    </span>
+    {% else %}
+    <span class="text-xs text-slate-400">Nenhum inimigo selecionado ainda. Escolha abaixo para calcular os melhores counters.</span>
+    {% endfor %}
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <select id="enemySelect" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm min-w-[240px]">
+      {% for h in all_heroes %}
+      <option value="{{ h.id }}">{{ h.localized_name }}</option>
+      {% endfor %}
+    </select>
+    <button type="button" onclick="addEnemy()" class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-semibold cursor-pointer">
+      + Adicionar Inimigo
+    </button>
+    {% if selected_enemies %}
+    <a href="/draft" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm">Limpar</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if selected_enemies %}
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+  <!-- Melhores da sua pool -->
+  <div class="card rounded-xl p-5 border-l-4 border-l-emerald-400">
+    <h2 class="text-base font-bold text-emerald-400 mb-3">Melhores picks da SUA Hero Pool</h2>
+    <div class="space-y-2">
+      {% for r in recommendations_pool %}
+      <div class="p-2.5 rounded-lg bg-slate-900/70 flex items-center justify-between text-sm">
+        <span class="font-semibold text-white">{{ r.name }}</span>
+        <span class="font-mono font-bold {% if r.score >= 0 %}text-emerald-400{% else %}text-red-400{% endif %}">
+          {{ "%+.1f" % r.score }}%
+        </span>
+      </div>
+      {% else %}
+      <p class="text-xs text-slate-400">Nenhum herói da sua pool com amostra suficiente contra esse draft.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Maiores counters gerais -->
+  <div class="card rounded-xl p-5 border-l-4 border-l-sky-400">
+    <h2 class="text-base font-bold text-sky-400 mb-3">Maiores Counters Gerais (Patch Atual)</h2>
+    <div class="space-y-2">
+      {% for r in recommendations_all %}
+      <div class="p-2.5 rounded-lg bg-slate-900/70 flex items-center justify-between text-sm">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-white">{{ r.name }}</span>
+          {% if r.in_pool %}<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">SUA POOL</span>{% endif %}
+        </div>
+        <span class="font-mono font-bold {% if r.score >= 0 %}text-emerald-400{% else %}text-red-400{% endif %}">
+          {{ "%+.1f" % r.score }}%
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Sua Hero Pool (90 dias) -->
+<div class="card rounded-xl p-5">
+  <h2 class="text-base font-semibold text-white mb-3">Sua Hero Pool (últimos 90 dias)</h2>
+  <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+    {% for h in hero_pool %}
+    <div class="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+      <div class="font-semibold text-white text-sm">{{ h.name }}</div>
+      <div class="text-xs text-slate-400 mt-0.5">{{ h.games }} jogos · <span class="{% if h.winrate >= 50 %}text-emerald-400{% else %}text-amber-400{% endif %}">{{ h.winrate }}% WR</span></div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+  const current = {{ selected_enemy_ids | tojson }};
+  function addEnemy() {
+    const val = parseInt(document.getElementById('enemySelect').value, 10);
+    if (!current.includes(val) && current.length < 5) {
+      current.push(val);
+      window.location.href = '/draft?enemies=' + current.join(',');
+    }
+  }
+  function removeEnemy(id) {
+    const next = current.filter(x => x !== id);
+    window.location.href = next.length ? ('/draft?enemies=' + next.join(',')) : '/draft';
+  }
+</script>
+{% endblock %}

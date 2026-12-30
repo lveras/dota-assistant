@@ -1,0 +1,422 @@
+# Base de Regras Táticas de Dota 2 (Editável)
+# Formato: id, titulo, posicoes ([1..5]), fase (lane|mid|late|any), categoria, peso (alto|medio),
+#          se (condição), entao (ação recomendada), porque (fundamento), gsi_dica (opcional para tempo real)
+#
+# Você pode adicionar novas regras sempre que aprender algo em replays ou estudos!
+
+rules:
+  # ==========================================================================
+  # POS 1 (CARRY) — ÊNFASE PRINCIPAL
+  # ==========================================================================
+  - id: P1-001
+    titulo: "Sobrevivência na lane (0–10 min)"
+    posicoes: [1]
+    fase: lane
+    categoria: sobrevivencia
+    peso: alto
+    se: "Você morreu 2 ou mais vezes antes dos 10 minutos como Carry."
+    entao: "Priorize ficar vivo e pegar XP/LH seguro em vez de contestar 1 creep sob risco de combo inimigo. Compre regeneração (Tango/Salve/Wand) cedo e aceite recuar para puxar aggro ou farmar o campo pequeno."
+    porque: "Cada morte antes dos 10 min custa 2–3 waves + ouro perdido + atraso no item de farm (Battle Fury/Maelstrom/Radiance), criando efeito bola de neve até os 20 min."
+    gsi_dica: "Cuidado na lane: você já morreu cedo. Jogue defensivo, puxe aggro dos creeps e não troque sem visão dos suportes."
+
+  - id: P1-002
+    titulo: "Last hit sob torre e eficiência aos 10 min"
+    posicoes: [1]
+    fase: lane
+    categoria: lane
+    peso: alto
+    se: "Seus Last Hits aos 10 minutos ficaram abaixo de 45 como Pos 1."
+    entao: "Treine o ritmo de last hit debaixo da torre (ranged: preparar 1 hit + 2 tiros da torre; melee: 5 tiros da torre + 1 hit ou 1 hit antes dependendo do dano) e use creep aggro para trazer a wave para perto do seu suporte."
+    porque: "A diferença entre 35 e 55 LH aos 10 min equivale a quase 1.000 de ouro — é a diferença entre fechar o item de farm no timing ou 3–4 minutos atrasado."
+    gsi_dica: "Checagem de farm aos 10 minutos: foque em limpar a wave inteira e conectar o campo lateral para recuperar o ritmo."
+
+  - id: P1-003
+    titulo: "Dead lane: rotação após queda da T1 da safelane"
+    posicoes: [1]
+    fase: mid
+    categoria: farm
+    peso: alto
+    se: "A T1 da sua safelane caiu e seu farm entre 10–20 min ficou abaixo da meta ou você morreu insistindo na lane exposta."
+    entao: "Pare de ficar parado na safelane sem torre. Limpe apenas a wave que encostar perto da T2 e rotacione pelos campos externos + jungle interna ou atravesse o portal para a offlane inimiga."
+    porque: "Sem a T1 da safelane, o time inimigo controla a jungle adjacente e qualquer avanço seu vira gank garantido, além de deixar campos neutros parados sem farm."
+    gsi_dica: "A T1 da safelane caiu. Trate essa lane como perigosa: limpe a wave perto da T2 e gire para a jungle externa ou portal."
+
+  - id: P1-004
+    titulo: "Atraso no item de farm/aceleração"
+    posicoes: [1]
+    fase: mid
+    categoria: farm
+    peso: alto
+    se: "Seu primeiro item de aceleração (Battle Fury, Radiance, Maelstrom, Midas) saiu muito depois do timing padrão."
+    entao: "Evite lutas prolongadas sem recompensa garantida entre 8–16 min. Só dê TP se for para limpar kill garantida sob torre aliada e voltar imediatamente para o farm."
+    porque: "Cada minuto de atraso no item de aceleração reduz exponencialmente seu GPM entre os minutos 15 e 25."
+
+  - id: P1-005
+    titulo: "Segurança no mapa contra iniciadores de Blink"
+    posicoes: [1, 2]
+    fase: mid
+    categoria: sobrevivencia
+    peso: alto
+    se: "Existe um iniciador inimigo de Blink (Legion Commander, Axe, Earthshaker, Tidehunter, Slardar, Centaur, Magnus, Sand King, Puck, Batrider) vivo e fora de visão."
+    entao: "Não passe do rio sozinho para empurrar wave sem visão de observer ou sem um aliado com stun/save próximo. Se não vê o iniciador no minimapa, assuma que ele está na sua lane."
+    porque: "Pickoffs solo de Carry entre 18–35 min entregam mapa, Roshan e torres de graça, anulando minutos inteiros de farm."
+    gsi_dica: "Atenção à janela de Blink do iniciador inimigo. Não passe do rio sozinho sem visão no minimapa."
+
+  - id: P1-006
+    titulo: "Disciplina de TP: não teleportar em defesa já perdida (4v5)"
+    posicoes: [1, 2, 3]
+    fase: mid
+    categoria: impacto
+    peso: alto
+    se: "Você deu TP para defender uma torre/luta logo após 1 ou mais aliados já terem morrido."
+    entao: "Cancele ou não dê o TP defensivo em desvantagem numérica. Em vez disso, empurre a lane oposta até a torre inimiga e farme a jungle deles para trocar objetivo e forçar TPs inimigos."
+    porque: "Teleportar atrasado num 4v5 costuma resultar em mais 1 morte (a do Carry) + queda da torre, enquanto o split-push garante ouro, pressão e às vezes uma torre de volta."
+
+  - id: P1-007
+    titulo: "TP ofensivo / counter-gank de alto valor"
+    posicoes: [1]
+    fase: mid
+    categoria: impacto
+    peso: medio
+    se: "O inimigo deu dive sob torre aliada, seus aliados ainda estão vivos e sua ultimate está pronta."
+    entao: "Dê TP rápido para virar a luta, priorize o suporte/nuker de backline exposto e volte imediatamente a empurrar wave ou farmar após a luta."
+    porque: "Counter-ganks bem cronometrados aceleram muito o Carry sem perder ritmo de mapa."
+
+  - id: P1-008
+    titulo: "Uso obrigatório de itens defensivos (BKB, Manta, Linken's, Satanic)"
+    posicoes: [1, 2, 3]
+    fase: late
+    categoria: sobrevivencia
+    peso: alto
+    se: "Você morreu em uma luta ou gank tendo BKB, Manta, Satanic ou outra ferramenta defensiva disponível fora de cooldown."
+    entao: "Antecipe o gatilho do item defensivo antes da luta começar (ex.: 'se a Legion/Silencer aparecer, aperto Manta/BKB instantaneamente'). Melhor gastar o cooldown vivo do que morrer com ele pronto."
+    porque: "Morrer com BKB ou Manta sem usar é um dos maiores desperdícios de patrimônio líquido no late game."
+    gsi_dica: "Você morreu com item defensivo disponível. Na próxima luta, antecipe o uso de BKB ou Manta no primeiro contato."
+
+  - id: P1-009
+    titulo: "Execução pós-Roshan / Aegis"
+    posicoes: [1, 2, 3]
+    fase: late
+    categoria: objetivos
+    peso: alto
+    se: "Você pegou a Aegis e morreu duas vezes em menos de 30 segundos ou lutou isolado na jungle inimiga."
+    entao: "Assim que pegar a Aegis, reagrupe em 5 e marche para a torre mais próxima (T2/T3) em vez de caçar na jungle sem visão. Se estourar a primeira vida mal posicionado, use mobilidade/Manta/BKB para sair em direção ao seu time."
+    porque: "Aegis serve para forçar objetivos (torres/barracks) onde o inimigo é obrigado a lutar nos seus termos, não para brigar no escuro."
+    gsi_dica: "Aegis garantida! Agrupe com o time e pressione a torre mais próxima — evite perseguir na jungle inimiga sem visão."
+
+  - id: P1-010
+    titulo: "Conversão de pickoffs em Smoke e objetivos"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: objetivos
+    peso: medio
+    se: "Seu time matou 1–2 inimigos importantes no mid/late game."
+    entao: "Converta a vantagem numérica em objetivo em até 30 segundos: torre, Roshan, Tormentor ou Smoke para invadir e colocar visão profunda."
+    porque: "Matar inimigos e voltar para a própria jungle desperdiça o tempo de respawn adversário e prolonga partidas ganhas."
+
+  - id: P1-011
+    titulo: "Disciplina de Buyback no Late Game (35+ min)"
+    posicoes: [1, 2, 3]
+    fase: late
+    categoria: sobrevivencia
+    peso: alto
+    se: "Passou dos 35 minutos e você gastou todo o ouro em um componente sem guardar Buyback."
+    entao: "Guarde ouro de Buyback antes de lutar por Roshan ou defender Highground. Só compre o próximo item quando sobrar ouro para Buyback."
+    porque: "Uma única morte sem Buyback após os 40 minutos encerra a partida mesmo com vantagem de patrimônio."
+    gsi_dica: "Passou de 35 minutos: confira se você tem ouro guardado para Buyback antes de gastar em itens."
+
+  - id: P1-012
+    titulo: "Espaçamento em lutas contra combos em área (AoE)"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: late
+    categoria: impacto
+    peso: medio
+    se: "O time inimigo tem grandes combos em área (Dark Seer, Warlock, Enigma, Magnus, Faceless Void, Earthshaker) e seu time tomou wipe rápido."
+    entao: "Não fique colado no seu frontline antes de as ultimates em área inimigas saírem. Espere o primeiro contato ou entre pelo flanco após os controles principais."
+    porque: "Tomar Vacuum/Golem/Black Hole agrupado decide o jogo em 3 segundos independente da diferença de ouro."
+
+  - id: P1-013
+    titulo: "Morrer repetidamente para o mesmo herói"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: any
+    categoria: sobrevivencia
+    peso: alto
+    se: "O mesmo herói inimigo foi o principal responsável por 3 ou mais das suas mortes na partida."
+    entao: "Adapte imediatamente sua itemização defensiva (Linken's contra Duel/Doom, Manta contra silêncios/roots, BKB contra burst mágico, Ghost/Force contra físico) e jogue no lado oposto do mapa quando ele estiver sumido."
+    porque: "Repetir a mesma morte indica falta de adaptação tática ou de itemização contra a maior ameaça do jogo."
+
+  - id: P1-014
+    titulo: "Volume de Farm aos 20 minutos (Carry)"
+    posicoes: [1]
+    fase: mid
+    categoria: farm
+    peso: alto
+    se: "Seus Last Hits aos 20 minutos ficaram abaixo de 135 como Pos 1."
+    entao: "Revise seus trajetos entre 10 e 20 min: evite andar a pé pelo mapa sem farmar, use habilidades de limpeza de wave/campos no cooldown e priorize waves (valem mais ouro e pressão que campos pequenos)."
+    porque: "Carries em alto MMR mantêm média de 150–180+ LH aos 20 min mesmo em jogos equilibrados."
+
+  # ==========================================================================
+  # POS 2 (MID)
+  # ==========================================================================
+  - id: P2-001
+    titulo: "Controle de Runas (Água 2/4 min e Poder 6+ min)"
+    posicoes: [2]
+    fase: lane
+    categoria: lane
+    peso: alto
+    se: "Você é Mid e perdeu pressão de lane ou não empurrou a wave antes dos minutos pares (2:00, 4:00, 6:00)."
+    entao: "Empurre a wave aos X:40–X:50 para chegar na runa sem perder creeps sob sua torre, garantindo sustain de Bottle e ganks nas sidelanes."
+    porque: "Controlar runas de Água e Poder define quem domina o ritmo do mapa entre os minutos 6 e 15."
+    gsi_dica: "Empurre a wave do mid agora para disputar a runa com tranquilidade."
+
+  - id: P2-002
+    titulo: "Conversão do pico de nível 6 / primeira runa em pressão"
+    posicoes: [2]
+    fase: lane
+    categoria: impacto
+    peso: medio
+    se: "Você teve baixa participação em kills/pressão até os 15 min jogando de Mid ativo."
+    entao: "Use runas de Haste/DD/Arcane ou seu pico de nível 6–7 para punir sidelanes avançadas e abrir a T1 da safelane inimiga."
+    porque: "Abrir a T1 inimiga cedo libera metade do mapa para o seu Carry farmar com segurança."
+
+  # ==========================================================================
+  # POS 3 (OFFLANE)
+  # ==========================================================================
+  - id: P3-001
+    titulo: "Pressão na T1 da safelane inimiga e espaço para o Carry"
+    posicoes: [3]
+    fase: mid
+    categoria: objetivos
+    peso: alto
+    se: "Você é Offlaner e causou pouco dano em torres ou não pressionou a safelane inimiga entre 10–20 min."
+    entao: "Assim que fechar seu primeiro item de poder (Vanguard/Blade Mail/Blink/Aura), pressione a T1 inimiga e atraia rotações para aliviar o mapa do seu Pos 1."
+    porque: "O trabalho central do Offlaner no mid game é tomar espaço perigoso e forçar o inimigo a reagir."
+
+  - id: P3-002
+    titulo: "Itemização de Aura/Iniciação no timing"
+    posicoes: [3]
+    fase: mid
+    categoria: impacto
+    peso: medio
+    se: "Seu primeiro item de equipe/iniciação (Blink, Pipe, Crimson, Greaves) atrasou ou você buildou apenas dano solo sem frontline."
+    entao: "Avalie aos 10 min o que o time precisa mais: iniciação (Blink), mitigação mágica (Pipe), física (Crimson) ou dispel (Lotus)."
+    porque: "Offlaners com aura ou Blink no timing vencem as primeiras lutas de 15–22 min quase sozinhos."
+
+  # ==========================================================================
+  # POS 4 & 5 (SUPORTES)
+  # ==========================================================================
+  - id: PS-001
+    titulo: "Visão ativa: Observers e Sentries na partida"
+    posicoes: [4, 5]
+    fase: any
+    categoria: objetivos
+    peso: alto
+    se: "Você jogou de Suporte (Pos 4/5) e colocou poucas Observers (< 6 em 35+ min) ou quase nenhuma Sentry."
+    entao: "Mantenha Observers em estoque baixo no shop, coloque visão ofensiva antes de invadir/Roshan e bloqueie/desbloqueie o campo de pull nos primeiros 5 minutos."
+    porque: "Sem visão no mapa, seus cores morrem para ganks de Blink e perdem o controle de Roshan."
+    gsi_dica: "Verifique o estoque de Observers e Sentries — garanta visão antes do próximo objetivo."
+
+  - id: PS-002
+    titulo: "Controle de Lótus (3/6 min) e Runa de Sabedoria (7/14/21 min)"
+    posicoes: [4, 5]
+    fase: lane
+    categoria: lane
+    peso: alto
+    se: "Você jogou de Suporte e ficou muito atrás em XP aos 10–20 min."
+    entao: "Empurre a wave aos 2:45 para garantir a Lótus das 3:00 e prepare rotação aos 6:35 para disputar ou roubar a Runa de Sabedoria aos 7:00."
+    porque: "A Runa de Sabedoria garante níveis críticos de ultimate (nível 6) no início do mid game."
+    gsi_dica: "Faltam poucos segundos para objetivo de suporte (Lótus ou Sabedoria): empurre a wave e se posicione."
+
+  - id: PS-003
+    titulo: "Sobrevivência e posicionamento de Suporte nas lutas"
+    posicoes: [4, 5]
+    fase: mid
+    categoria: sobrevivencia
+    peso: medio
+    se: "Você morreu 8 ou mais vezes de Suporte sem comprar itens de posicionamento/save (Glimmer, Force Staff, Ghost Scepter, Pavise)."
+    entao: "Priorize 1 item de sobrevivência/save como primeiro grande item e jogue nas árvores/fog entrando apenas para soltar suas skills e recuar para o próximo cooldown."
+    porque: "Um suporte que solta duas rodadas de skills numa luta vale o dobro de um que morre no primeiro segundo."
+
+
+  # ==========================================================================
+  # REGRAS V2 — MACRO, MORTE, ITENS ATIVOS E DESTAQUES (Base Open-Source MIT/Apache-2.0)
+  # ==========================================================================
+  - id: M-001
+    titulo: "Conversão pós-teamfight em Torre ou Roshan"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: objetivos
+    peso: alto
+    se: "Seu time venceu uma teamfight deixando 3+ inimigos mortos e você sobreviveu."
+    entao: "Em até 15 segundos após a luta, puxe a wave mais próxima até uma Torre/Barracks ou chame Roshan/Tormentor antes dos respawns — nunca volte para a própria jungle com o mapa livre."
+    porque: "Em replays calibrados, times que convertem lutas ganhas em estruturas ou Roshan encerram o jogo muito mais cedo e evitam viradas."
+
+  - id: M-002
+    titulo: "Aproveitamento imediato da janela de Power Spike"
+    posicoes: [1, 2, 3]
+    fase: mid
+    categoria: impacto
+    peso: medio
+    se: "Você acabou de fechar um item core decisivo (BKB, Manta, Blink, Desolator, Aghs, Satanic)."
+    entao: "Use os próximos 2 minutos para forçar Smoke, Roshan ou luta em objetivo enquanto o inimigo ainda não completou o contra-item."
+    porque: "A maior vantagem estatística de um item core acontece nos primeiros 120 segundos após a entrega."
+
+  - id: M-003
+    titulo: "Minutos mortos (tempo ocioso sem farm nem pressão)"
+    posicoes: [1, 2, 3]
+    fase: mid
+    categoria: farm
+    peso: medio
+    se: "Você passou 3 minutos seguidos vivo, sem luta registrada, fazendo 4 ou menos Last Hits como Core."
+    entao: "Conecte sempre wave → campo neutro → wave e evite ficar rodando atrás de ganks improváveis sem Smoke ou visão."
+    porque: "Cada janela de 3 minutos mortos custa entre 1.200 e 1.800 de patrimônio líquido."
+
+  - id: D-001
+    titulo: "Morte isolada sem aliados próximos ou sob Ward inimiga"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: sobrevivencia
+    peso: alto
+    se: "Você morreu longe do time (0 aliados a < 2.200 unidades) no escuro ou dentro da visão de uma Observer Ward inimiga (sem ser gank de Smoke)."
+    entao: "Se 3+ inimigos sumiram do minimapa e não há visão aliada ou aliado próximo para contra-iniciar, recue imediatamente para o triângulo/jungle segura."
+    porque: "Dados de replays mostram que mortes sem aliados próximos só viram troca em 32% das vezes (vs 72% com 2+ aliados próximos)."
+
+  - id: D-002
+    titulo: "Ouro parado no bolso ao morrer (> 2.000g)"
+    posicoes: [1, 2, 3]
+    fase: mid
+    categoria: farm
+    peso: medio
+    se: "Você morreu no mid game carregando mais de 2.200 de ouro sem gastar."
+    entao: "Compre componentes na loja rápida antes de entrar em áreas arriscadas ou lutas (a menos que esteja reservando Buyback no late game)."
+    porque: "Morrer com ouro não-confiável parado amplia a penalidade de morte e atrasa o timing do próximo item."
+
+  - id: I-001
+    titulo: "Item ativo subutilizado ou gasto em ilusões"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: late
+    categoria: impacto
+    peso: medio
+    se: "Você comprou um item ativo caro (Halberd, Skypiercer, Hex, Orchid, Satanic, Pike, Glimmer, Lotus) e quase não apertou ou gastou repetidamente em ilusões."
+    entao: "Defina antes da luta o alvo prioritário do seu ativo (ex.: 'Halberd no Troll/Drow sem BKB') e valide o alvo real antes de clicar."
+    porque: "Um item ativo de 3.500–6.000g que fica sem uso equivale a jogar com desvantagem de patrimônio."
+
+  - id: H-001
+    titulo: "Clutch Save decisivo em aliado sob fogo"
+    posicoes: [3, 4, 5]
+    fase: any
+    categoria: impacto
+    peso: medio
+    se: "Você usou item ou habilidade de save em um aliado tomando foco inimigo e ele sobreviveu."
+    entao: "Continue priorizando posicionamento defensivo atrás dos cores para garantir múltiplos saves por luta."
+    porque: "Salvar um core focado vira completamente a economia da teamfight."
+
+  - id: H-002
+    titulo: "Ultimate de alto impacto em múltiplos heróis"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: any
+    categoria: impacto
+    peso: medio
+    se: "Sua habilidade principal de teamfight atingiu 2 ou mais inimigos simultaneamente."
+    entao: "Repita essa leitura de ângulo e paciência de entrada para maximizar o controle de área nas lutas decisivas."
+    porque: "Ultimates multi-herói criam janelas limpas de burst e objetivo."
+
+  - id: M-004
+    titulo: "Overstay pós-torre (forçar demais após levar objetivo)"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: objetivos
+    peso: alto
+    se: "Seu time derrubou uma torre inimiga e você morreu nos 55 segundos seguintes sem levar outra estrutura nem Roshan."
+    entao: "Assim que a torre cair e os inimigos estiverem vivos/nascendo com TPs prontos, recue imediatamente para resetar recursos, gastar ouro e wardar a área conquistada."
+    porque: "No corpus calibrado de replays, permanecer avançado após derrubar torre sem vantagem numérica entrega o ouro da torre de volta ao adversário."
+
+  - id: M-005
+    titulo: "Disciplina de Tormentor (15:00+ no patch 7.42)"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: objetivos
+    peso: medio
+    se: "A partida passou dos 28 minutos sem seu time converter nenhum Tormentor."
+    entao: "Agrupe 3–4 heróis perto das 15:00–18:00 (ou após empurrar a offlane/triangle) para garantir o Tormentor gratuitamente."
+    porque: "No patch 7.42+, o Tormentor nasce aos 15:00 e entrega Aghanim's Shard (1.400g) + ouro global, acelerando o suporte/core sem risco de mapa."
+
+  - id: D-003
+    titulo: "Morte na véspera de Power Spike (Nível 6/12/18 ou Item Core)"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: any
+    categoria: sobrevivencia
+    peso: alto
+    se: "Você morreu faltando menos de 1–2 waves de XP para Nível 6/12/18 ou segundos antes de completar um item core."
+    entao: "Monitore sua barra de XP e o ouro faltante na compra rápida: quando faltar < 300g ou meio nível de ultimate, farme 1 campo seguro antes de aparecer em lane contestada."
+    porque: "Morrer a segundos do seu spike adia a janela mais forte do herói em 2–3 minutos."
+
+  - id: D-004
+    titulo: "Gestão de Buyback (evitar Dieback e Buyback sem impacto)"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: late
+    categoria: sobrevivencia
+    peso: alto
+    se: "Você deu Buyback e morreu novamente em menos de 100s (Dieback) ou gastou Buyback sem impedir queda de estrutura nem abater inimigos."
+    entao: "Só aperte Buyback se houver TP/travel disponível para chegar a tempo com aliados vivos, ou para defender Barracks/Ancient com ultimates prontas."
+    porque: "O Buyback entra em 480s de recarga e adiciona +25s na próxima morte — um Dieback praticamente encerra o jogo."
+
+  - id: S-001
+    titulo: "Habilidade defensiva/fuga pronta não usada antes de morrer"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: sobrevivencia
+    peso: alto
+    se: "Você morreu tendo sua principal skill de sobrevivência/fuga (ex.: Rage, Blade Fury, Time Walk, Shadow Dance, Phase Shift, Enrage, Shallow Grave) fora de cooldown, com mana e janela livre sem stun/silence."
+    entao: "Priorize reação defensiva imediata no primeiro projétil/animação inimiga em vez de guardar o cooldown para dar mais um ataque."
+    porque: "Skills nativas de imunidade/fuga custam zero patrimônio e evitam mortes que custam objetivos."
+
+  - id: S-002
+    titulo: "Sobreposição de Stuns (Stun Stacking)"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: any
+    categoria: impacto
+    peso: medio
+    se: "Você jogou um stun/hex por cima de um inimigo que já tinha mais de 1,0s de hard-disable aliado ativo."
+    entao: "Observe a barra branca de status acima do alvo e encadeie seu controle quando faltar ~0,3s para o stun anterior acabar."
+    porque: "Empilhar stuns reduz pela metade o tempo total de controle e permite que o alvo aperte BKB/fuga logo depois."
+
+  - id: I-002
+    titulo: "Eficiência de Hand of Midas (tempo ocioso fora de recarga)"
+    posicoes: [1, 2, 3, 4]
+    fase: mid
+    categoria: farm
+    peso: medio
+    se: "Você comprou Hand of Midas e aproveitou menos de 55% das cargas possíveis ao longo da partida."
+    entao: "Use a Midas imediatamente ao sair do cooldown em qualquer creep grande/médio próximo em vez de caminhar procurando neutral específico."
+    porque: "A Midas só se paga (2.200g) quando as cargas giram continuamente; deixá-la parada atrasa seus itens reais de luta."
+
+  - id: H-003
+    titulo: "Combo limpo de iniciação (Blink + BKB / Refresher)"
+    posicoes: [1, 2, 3]
+    fase: late
+    categoria: impacto
+    peso: medio
+    se: "Você executou entrada coordenada de Blink + BKB (ou combo de Refresher) em teamfight vencida sem morrer."
+    entao: "Mantenha essa disciplina de ativar BKB no contato da iniciação para garantir suas skills sem interrupção."
+    porque: "Entradas limpas de Blink + BKB definem o Point of Contact da luta a favor do seu time."
+
+  - id: H-004
+    titulo: "Team Wipe (Ace) / Execução Coordenada de Luta"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: mid
+    categoria: impacto
+    peso: medio
+    se: "Seu time eliminou os 5 heróis inimigos na mesma teamfight com sua participação ativa."
+    entao: "Converta todo Team Wipe diretamente em Barracks, T3 ou Roshan."
+    porque: "Um Team Wipe abre 45–80 segundos de mapa 100% livre."
+
+  - id: H-005
+    titulo: "Buyback decisivo que virou luta ou salvou objetivo"
+    posicoes: [1, 2, 3, 4, 5]
+    fase: late
+    categoria: impacto
+    peso: alto
+    se: "Você usou Buyback no momento exato e seu time abateu 2+ inimigos nos 75s seguintes."
+    entao: "Continue guardando reserva de Buyback antes de lutas perto da sua base ou do Roshan."
+    porque: "Buybacks bem cronometrados punem o overextend inimigo com recursos gastos."

@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Dota 2 AI Assistant{% endblock %}
+{% block content %}
+
+{% if erro %}
+<div class="mb-4 p-4 rounded-xl bg-red-950/60 border border-red-700 text-red-200 text-sm">
+  {{ erro }}
+</div>
+{% endif %}
+{% if info %}
+<div class="mb-4 p-4 rounded-xl bg-emerald-950/60 border border-emerald-700 text-emerald-200 text-sm">
+  {{ info }}
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">IA Local (Ollama)</div>
+    {% if ollama_model %}
+      <div class="mt-1 text-lg font-bold text-emerald-400">Online · {{ ollama_model }}</div>
+    {% else %}
+      <div class="mt-1 text-lg font-bold text-amber-400">Offline (modo regras)</div>
+      <div class="text-xs text-slate-400 mt-1">Execute iniciar_assistente.bat para ligar</div>
+    {% endif %}
+  </div>
+
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">Contas Monitoradas ({{ accounts | length }})</div>
+    <div class="mt-1 space-y-1">
+      {% for acc in accounts %}
+      <div class="text-xs text-white font-semibold flex items-center justify-between">
+        <span>{{ acc.label }}</span>
+        <span class="font-mono text-slate-400">{{ acc.id }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">Limpeza Automática (.dem)</div>
+    <div class="mt-1 text-lg font-bold text-sky-400">{{ deleted_stats.freed_mb }} MB liberados</div>
+    <div class="text-xs text-slate-400 mt-1">
+      {{ deleted_stats.count }} replay(s) salvos e limpos
+      {% if pending_dems_count > 0 %}· <strong class="text-amber-300">{{ pending_dems_count }} na fila</strong>{% endif %}
+    </div>
+  </div>
+
+  <div class="card rounded-xl p-4 flex flex-col justify-between">
+    <div>
+      <div class="text-xs text-slate-400 uppercase">Relatório de Melhora</div>
+      <div class="mt-1 text-lg font-bold text-emerald-400">{{ patterns.total_matches }} partidas no banco</div>
+    </div>
+    <a href="/evolucao" class="mt-2 inline-block text-center px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+      Ver Gráficos &amp; Frequência →
+    </a>
+  </div>
+</div>
+
+{% if pending_dems_count > 0 %}
+<div class="card rounded-xl p-4 mb-6 border-l-4 border-l-sky-400 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <div class="text-sm font-bold text-white">{{ pending_dems_count }} arquivo(s) .dem encontrados na pasta de replays do Dota 2</div>
+    <div class="text-xs text-slate-400">O sistema processa automaticamente a cada 60s, salva tudo no SQLite e apaga o .dem para liberar espaço.</div>
+  </div>
+  <form action="/processar-replays" method="post" onsubmit="this.querySelector('button').innerText='Processando e limpando...'; this.querySelector('button').disabled=true;">
+    <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer">
+      Processar &amp; Limpar Agora ({{ pending_dems_count }})
+    </button>
+  </form>
+</div>
+{% endif %}
+
+<!-- Sincronização de Forks & Base Open-Source GitHub -->
+<div class="card rounded-xl p-4 mb-6 border-l-4 border-l-indigo-400 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <div class="text-sm font-bold text-white">Base Open-Source GitHub ({{ rules_count }} regras + {{ kb_sync.files_count }} datasets/playbooks)</div>
+    <div class="text-xs text-slate-400">
+      Última sincronização com os forks <code>lveras/*</code> e repositórios upstream: <strong class="text-slate-200">{{ kb_sync.last_sync }}</strong>.
+    </div>
+  </div>
+  <form action="/sincronizar-kb" method="post" onsubmit="this.querySelector('button').innerText='Sincronizando forks GitHub...'; this.querySelector('button').disabled=true;">
+    <button type="submit" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer">
+      🔄 Sincronizar Forks &amp; Base GitHub
+    </button>
+  </form>
+</div>
+
+<!-- Analisar por ID -->
+<div class="card rounded-xl p-5 mb-6">
+  <h2 class="text-base font-semibold text-white mb-3">Analisar partida por ID ou link (OpenDota / Dotabuff / STRATZ / .dem local)</h2>
+  <form action="/analisar" method="post" class="grid grid-cols-1 md:grid-cols-12 gap-3" onsubmit="this.querySelector('button').innerText='Analisando... aguarde'; this.querySelector('button').disabled=true;">
+    <input name="match_input" required placeholder="Ex.: 9176892798 ou link da partida" class="md:col-span-4 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
+    <select name="position" class="md:col-span-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm">
+      <option value="auto">Pos: Automática</option>
+      <option value="1">Pos 1 (Carry)</option>
+      <option value="2">Pos 2 (Mid)</option>
+      <option value="3">Pos 3 (Offlane)</option>
+      <option value="4">Pos 4 (Soft Sup)</option>
+      <option value="5">Pos 5 (Hard Sup)</option>
+    </select>
+    <select name="persona" class="md:col-span-3 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm">
+      {% for pk, pv in personas.items() %}
+      <option value="{{ pk }}">Estilo: {{ pv.label }}</option>
+      {% endfor %}
+    </select>
+    <input name="hero_name" placeholder="Herói (opc.)" class="md:col-span-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
+    <button type="submit" class="md:col-span-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm cursor-pointer">
+      Analisar
+    </button>
+  </form>
+</div>
+
+<!-- Partidas já analisadas -->
+{% if saved_analyses %}
+<div class="card rounded-xl p-5 mb-6">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-base font-semibold text-white">Suas Análises Salvas ({{ saved_analyses | length }})</h2>
+    <a href="/evolucao" class="text-xs text-emerald-400 hover:underline font-semibold">Abrir Relatório de Frequência de Erros &amp; Gráficos →</a>
+  </div>
+  <div class="space-y-2">
+    {% for a in saved_analyses %}
+    <a href="/relatorio/{{ a.match_id }}" class="block p-3 rounded-lg bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2 py-0.5 rounded text-xs font-bold {% if a.won %}bg-emerald-500/20 text-emerald-300{% else %}bg-red-500/20 text-red-300{% endif %}">
+            {{ "Vitória" if a.won else "Derrota" }}
+          </span>
+          <span class="font-semibold text-white">{{ a.hero_name }}</span>
+          {% if a.account_label %}
+          <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[11px]">{{ a.account_label }}</span>
+          {% endif %}
+          <span class="text-xs text-slate-400">Pos {{ a.position }} · {{ a.kda }} · {{ a.duration_str }}</span>
+        </div>
+        <span class="text-xs font-mono text-slate-400">#{{ a.match_id }}</span>
+      </div>
+      <div class="text-sm text-slate-300 mt-1">{{ a.headline }}</div>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- Últimas partidas das duas contas (OpenDota) -->
+<div class="card rounded-xl p-5">
+  <h2 class="text-base font-semibold text-white mb-3">Últimas Partidas nas 2 Contas (OpenDota)</h2>
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm text-left">
+      <thead class="text-xs text-slate-400 uppercase border-b border-slate-800">
+        <tr>
+          <th class="py-2">Conta</th>
+          <th class="py-2">Herói</th>
+          <th class="py-2">Res</th>
+          <th class="py-2">KDA</th>
+          <th class="py-2">Duração</th>
+          <th class="py-2">GPM</th>
+          <th class="py-2">LH</th>
+          <th class="py-2 text-right">Ação</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800/70">
+        {% for m in recent_matches %}
+        <tr class="hover:bg-slate-900/50">
+          <td class="py-2.5 text-xs text-indigo-300">{{ m.account_label }}</td>
+          <td class="py-2.5 font-medium text-white">{{ m.hero_name }}</td>
+          <td class="py-2.5">
+            <span class="px-2 py-0.5 rounded text-xs font-bold {% if m.won %}bg-emerald-500/20 text-emerald-300{% else %}bg-red-500/20 text-red-300{% endif %}">
+              {{ "V" if m.won else "D" }}
+            </span>
+          </td>
+          <td class="py-2.5 font-mono">{{ m.kda }}</td>
+          <td class="py-2.5 text-slate-300">{{ m.duration_str }}</td>
+          <td class="py-2.5">{{ m.gpm }}</td>
+          <td class="py-2.5">{{ m.last_hits }}</td>
+          <td class="py-2.5 text-right">
+            {% if m.match_id in saved_ids %}
+              <a href="/relatorio/{{ m.match_id }}" class="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Ver Relatório</a>
+            {% else %}
+              <form action="/analisar" method="post" class="inline" onsubmit="this.querySelector('button').innerText='...'; this.querySelector('button').disabled=true;">
+                <input type="hidden" name="match_input" value="{{ m.match_id }}" />
+                <button type="submit" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">Analisar</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

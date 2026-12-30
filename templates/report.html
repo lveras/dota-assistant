@@ -1,0 +1,1048 @@
+{% extends "base.html" %}
+{% block title %}{{ t.hero_name }} · Partida {{ t.match_id }}{% endblock %}
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Header -->
+<div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+  <div>
+    <div class="flex items-center gap-3">
+      <h1 class="text-2xl font-bold text-white">{{ t.hero_name }}</h1>
+      <span class="px-2.5 py-0.5 rounded text-xs font-bold {% if t.won %}bg-emerald-500/20 text-emerald-300{% else %}bg-red-500/20 text-red-300{% endif %}">
+        {{ "Vitória" if t.won else "Derrota" }}
+      </span>
+      <span class="px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">Pos {{ t.position }}</span>
+      <span class="text-sm text-slate-300 font-mono">{{ t.kda }} · {{ t.duration_str }}</span>
+    </div>
+    <div class="text-xs text-slate-400 mt-1">
+      Partida <span class="font-mono text-slate-300">#{{ t.match_id }}</span> · Modelo: <span class="text-emerald-400">{{ ai.model_used or "local" }}</span>
+      {% if ai.persona_label %}· Persona: <span class="text-indigo-300">{{ ai.persona_label }}</span>{% endif %}
+      · <a href="https://www.opendota.com/matches/{{ t.match_id }}" target="_blank" class="text-sky-400 hover:underline">OpenDota</a>
+      · <a href="https://dota2replay.com/replay?match={{ t.match_id }}" target="_blank" class="text-sky-400 hover:underline">Replay 3D</a>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    {% if personas %}
+    <form action="/regerar-ia/{{ t.match_id }}" method="post" class="flex items-center gap-1.5" onsubmit="this.querySelector('button').innerText='Gerando...'; this.querySelector('button').disabled=true;">
+      <select name="persona" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200">
+        {% for pk, pv in personas.items() %}
+        <option value="{{ pk }}" {% if ai.persona == pk %}selected{% endif %}>{{ pv.label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white cursor-pointer">Reavaliar c/ IA</button>
+    </form>
+    {% endif %}
+    <a href="/" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200">← Voltar</a>
+  </div>
+</div>
+
+<!-- Diagnóstico Principal -->
+<div class="card rounded-2xl p-6 mb-6 border-l-4 border-l-amber-400">
+  <div class="text-xs uppercase tracking-wider text-amber-400 font-semibold">O que mais pesou nesta partida</div>
+  <h2 class="text-xl font-bold text-white mt-1">{{ ai.headline }}</h2>
+  <div class="flex flex-wrap gap-2.5 mt-4 text-xs">
+    {% if t.severity_counts %}
+    <span class="px-2.5 py-1 rounded-full bg-red-600/30 text-red-200 border border-red-500/50 font-bold">{{ t.severity_counts.get('CRÍTICO', 0) }} Crítico(s)</span>
+    <span class="px-2.5 py-1 rounded-full bg-orange-500/25 text-orange-200 border border-orange-500/40 font-semibold">{{ t.severity_counts.get('GRAVE', 0) }} Grave(s)</span>
+    <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/30 font-semibold">{{ t.severity_counts.get('MODERADO', 0) }} Moderado(s)</span>
+    <span class="px-2.5 py-1 rounded-full bg-slate-700/70 text-slate-300 font-semibold">{{ t.severity_counts.get('LEVE', 0) }} Leve(s)</span>
+    {% endif %}
+    <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">{{ total_acertos }} Acerto(s)</span>
+    <span class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-semibold">Fase crítica: {{ t.worst_phase }}</span>
+    {% if t.lane_matchup and t.lane_matchup.available %}
+    <span class="px-2.5 py-1 rounded-full font-semibold border
+      {% if t.lane_matchup.verdict == 'Venceu a lane' %}bg-emerald-500/20 text-emerald-200 border-emerald-500/40
+      {% elif t.lane_matchup.verdict == 'Perdeu a lane' %}bg-red-500/20 text-red-200 border-red-500/40
+      {% else %}bg-slate-800 text-slate-200 border-slate-700{% endif %}">
+      {{ t.lane_matchup.lane_label }}: {{ t.lane_matchup.verdict }} ({{ "%+d"|format(t.lane_matchup.gold_diff_10) }}g vs {{ t.lane_matchup.primary_opponent }} aos 10m)
+    </span>
+    {% endif %}
+    {% if t.camps_stacked or t.runes_picked %}
+    <span class="px-2.5 py-1 rounded-full bg-slate-800 text-sky-300 font-semibold">{{ t.camps_stacked or 0 }} Stack(s) · {{ t.runes_picked or 0 }} Runa(s)</span>
+    {% endif %}
+  </div>
+  <p class="mt-4 text-sm text-slate-300 leading-relaxed">{{ ai.resumo_decisivo }}</p>
+  {% if t.hero_timing_curve and t.hero_timing_curve.available %}
+  <div class="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+    <span class="font-semibold text-slate-300">Curva de poder {{ t.hero_name }} (STRATZ):</span>
+    {% for w in t.hero_timing_curve.windows %}
+    <span class="px-2 py-0.5 rounded font-mono {% if w.is_peak %}bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40{% else %}bg-slate-800/80 text-slate-300{% endif %}">
+      {{ w.label }}: {{ w.winrate }}% WR{% if w.is_match %} · (sua partida){% endif %}
+    </span>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<!-- Timeline de Fases -->
+<div class="card rounded-xl p-4 mb-6">
+  <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+    <span>0:00 Lane</span>
+    <span>10:00 Meio do jogo</span>
+    <span>25:00+ Fim do jogo</span>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {% for l in lances %}
+    <a href="#lance-{{ loop.index }}" class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold border transition
+      {% if l.verdict == 'acerto' %}bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25
+      {% else %}bg-red-500/15 border-red-500/40 text-red-300 hover:bg-red-500/25{% endif %}">
+      {{ "✓" if l.verdict == "acerto" else "✕" }} {{ l.time_str }}
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- 4 Pilares (Números Objetivos) -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+  {% for key, p in t.pillars.items() %}
+  <div class="card rounded-xl p-4">
+    <div class="text-xs uppercase text-slate-400 font-semibold">{{ p.label }}</div>
+    <div class="mt-2 text-2xl font-bold text-white">{{ p.value }}</div>
+    <div class="text-xs text-slate-400 mt-0.5">{{ p.metric }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Pontos Positivos -->
+{% if ai.pontos_positivos %}
+<div class="card rounded-xl p-5 mb-6">
+  <h3 class="text-base font-semibold text-emerald-400 mb-3">O que você fez bem (Repita)</h3>
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+    {% for pos in ai.pontos_positivos %}
+    <div class="p-3 rounded-lg bg-emerald-950/30 border border-emerald-800/40">
+      <div class="text-xs font-mono text-emerald-300">{{ pos.time_str }}</div>
+      <div class="font-semibold text-white text-sm mt-0.5">{{ pos.titulo }}</div>
+      <div class="text-xs text-slate-300 mt-1">{{ pos.repita }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- Viradas da Partida (Win-Probability & Key Moments) -->
+{% if t.win_prob and t.win_prob.available %}
+<div class="card rounded-2xl p-5 mb-6">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <div>
+      <h3 class="text-base font-bold text-white">Viradas da Partida (Chance de Vitória do Time)</h3>
+      <p class="text-xs text-slate-400">Modelo logístico calibrado em 3.571 rankeadas (ouro + minuto + barracks) · clique em um momento para pular no Mapa 2D.</p>
+    </div>
+    {% if t.win_prob.worst_stretch %}
+    <span class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/40 text-red-200 text-xs font-semibold">
+      Maior queda: {{ t.win_prob.worst_stretch.start_min }}:00 → {{ t.win_prob.worst_stretch.end_min }}:00 ({{ t.win_prob.worst_stretch.wp_from }}% → {{ t.win_prob.worst_stretch.wp_to }}% · -{{ t.win_prob.worst_stretch.drop }}%)
+    </span>
+    {% endif %}
+  </div>
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+    <div class="lg:col-span-7">
+      <canvas id="winProbChart" height="145"></canvas>
+    </div>
+    <div class="lg:col-span-5 space-y-2">
+      <div class="text-xs uppercase font-bold text-slate-400">Top Momentos Decisivos</div>
+      {% if t.win_prob.key_moments %}
+      {% for km in t.win_prob.key_moments %}
+      <button type="button" data-sec="{{ km.time }}" data-label="{{ km.summary }}" onclick="jumpToSec(this.dataset.sec, this.dataset.label)" class="w-full text-left p-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-800/80 border {% if km.wp_delta >= 0 %}border-emerald-800/50{% else %}border-red-800/50{% endif %} transition cursor-pointer">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="font-mono font-bold text-white">📍 {{ km.time_str }} · TF {{ km.score_str }}</span>
+          <span class="font-mono font-bold {% if km.wp_delta >= 0 %}text-emerald-400{% else %}text-red-400{% endif %}">
+            {{ km.wp_before|int }}% → {{ km.wp_after|int }}% ({{ "%+.1f"|format(km.wp_delta) }}%)
+          </span>
+        </div>
+        <div class="flex items-center justify-between mt-1 text-[11px] text-slate-400">
+          <span>
+            Você:
+            {% if km.player_status == 'participou_vivo' %}<strong class="text-emerald-300">Participou vivo</strong>
+            {% elif km.player_status == 'morreu' %}<strong class="text-red-300">Morreu na luta</strong>
+            {% else %}<strong class="text-amber-300">Ausente</strong>{% endif %}
+          </span>
+          <span>{{ km.player_dmg }} dano · {{ km.player_kills }} abate(s)</span>
+        </div>
+      </button>
+      {% endfor %}
+      {% else %}
+      <p class="text-xs text-slate-400">Nenhuma teamfight grande registrada após os 10 min.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const tl = {{ t.win_prob.timeline | tojson }};
+  if (!tl || !tl.length || typeof Chart === 'undefined') return;
+  new Chart(document.getElementById('winProbChart'), {
+    type: 'line',
+    data: {
+      labels: tl.map(p => `${p.min}m`),
+      datasets: [
+        {
+          label: 'Chance de Vitória (%)',
+          data: tl.map(p => p.wp),
+          borderColor: '#34d399',
+          backgroundColor: 'rgba(52, 211, 153, 0.12)',
+          fill: true,
+          tension: 0.25,
+          pointRadius: 1.5,
+        },
+        {
+          label: 'Equilíbrio (50%)',
+          data: tl.map(() => 50),
+          borderColor: 'rgba(148, 163, 184, 0.35)',
+          borderDash: [5, 5],
+          pointRadius: 0,
+        }
+      ]
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#94a3b8', maxTicksLimit: 12 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+        y: { min: 0, max: 100, ticks: { color: '#94a3b8', callback: v => v + '%' }, grid: { color: 'rgba(148,163,184,0.1)' } }
+      }
+    }
+  });
+})();
+</script>
+{% endif %}
+
+<!-- Auditoria Inteligente V2: Timings STRATZ · Ativos & Contra-Itens · Raio-X das Mortes -->
+{% if (t.item_timing_benchmarks and t.item_timing_benchmarks.available) or t.active_items_audit or (t.counter_items and t.counter_items.recommendations) or (t.death_audit and t.death_audit.available) %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+
+  <!-- 1. Timings de Itens vs Mediana STRATZ -->
+  <div class="card rounded-xl p-4">
+    <div class="flex items-center justify-between mb-2">
+      <h3 class="text-sm font-bold text-white">⏱️ Timings vs Mediana STRATZ</h3>
+      {% if t.item_timing_benchmarks and t.item_timing_benchmarks.cohort_games %}
+      <span class="text-[11px] text-slate-400">{{ "{:,}".format(t.item_timing_benchmarks.cohort_games).replace(",", ".") }} jogos</span>
+      {% endif %}
+    </div>
+    {% if t.item_timing_benchmarks and t.item_timing_benchmarks['items'] %}
+    <div class="space-y-2 text-xs">
+      {% for it in t.item_timing_benchmarks['items'] %}
+      <div class="p-2 rounded-lg bg-slate-900/75 border border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <div class="font-semibold text-white">{{ it.item_name }}</div>
+          <div class="text-[11px] text-slate-400">Seu: <span class="font-mono text-slate-200">{{ it.actual_str }}</span> · Mediana: <span class="font-mono">{{ it.median_str }}</span></div>
+        </div>
+        <span class="px-2 py-0.5 rounded font-mono font-bold text-[11px]
+          {% if it.status == 'Adiantado' %}bg-emerald-500/20 text-emerald-300
+          {% elif it.status == 'Atrasado' %}bg-red-500/20 text-red-300
+          {% else %}bg-slate-700/80 text-slate-200{% endif %}">
+          {{ "%+.1f"|format(it.delta_min) }}m · {{ it.status }}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-400">Sem itens principais na tabela de mediana para esta função.</p>
+    {% endif %}
+  </div>
+
+  <!-- 2. Auditoria de Itens Ativos & Contra-Itens -->
+  <div class="card rounded-xl p-4">
+    <h3 class="text-sm font-bold text-white mb-2">🛡️ Ativos Usados &amp; Contra-Itens</h3>
+    {% if t.active_items_audit %}
+    <div class="space-y-1.5 mb-3 text-xs">
+      {% for ai_it in t.active_items_audit %}
+      <div class="p-2 rounded-lg bg-slate-900/75 border border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <span class="font-semibold text-white">{{ ai_it.item_name }}</span>
+          <span class="text-[11px] text-slate-400 ml-1">({{ ai_it.bought_str }})</span>
+          <div class="text-[11px] text-slate-400">
+            {{ ai_it.total_uses }} uso(s) em {{ ai_it.mins_owned }}m ({{ ai_it.uses_per_10m }}/10m){% if ai_it.uses_on_illusions > 0 %} · <span class="text-amber-300">{{ ai_it.uses_on_illusions }} em ilusão</span>{% endif %}
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold
+          {% if ai_it.status == 'Bom uso' %}bg-emerald-500/20 text-emerald-300
+          {% elif ai_it.status == 'Pouco usado' %}bg-amber-500/20 text-amber-300
+          {% else %}bg-red-500/20 text-red-300{% endif %}">
+          {{ ai_it.status }}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if t.counter_items and t.counter_items.recommendations %}
+    <div class="text-[11px] uppercase font-bold text-slate-400 mb-1.5">Contra-itens sugeridos para o draft inimigo</div>
+    <div class="space-y-1.5 text-xs">
+      {% for cr in t.counter_items.recommendations %}
+      <div class="p-2 rounded-lg bg-slate-900/60 border {% if cr.status == 'Comprado' %}border-emerald-800/40{% else %}border-amber-800/40{% endif %}">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-semibold text-white">{{ cr.item_name }} {% if cr.source == 'pro_data' %}<span class="px-1 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[9px] font-mono">PRÓ</span>{% endif %}</span>
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded {% if cr.status == 'Comprado' %}bg-emerald-500/20 text-emerald-300{% else %}bg-amber-500/20 text-amber-300{% endif %}">
+            {{ "✓ Comprado" if cr.status == "Comprado" else "⚠ Faltou" }}
+          </span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-0.5">{{ cr.why }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- 3. Raio-X das Mortes (5 Critérios + Control-Chain) -->
+  <div class="card rounded-xl p-4">
+    <h3 class="text-sm font-bold text-white mb-2">💀 Raio-X das Mortes (5 Critérios)</h3>
+    {% if t.death_audit and t.death_audit.available %}
+    <div class="flex flex-wrap gap-1.5 mb-3 text-[11px]">
+      <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold">Total: {{ t.death_audit.total }}</span>
+      {% if t.death_audit.isolated > 0 %}<span class="px-2 py-0.5 rounded bg-red-500/20 text-red-300 font-semibold">Isoladas: {{ t.death_audit.isolated }}</span>{% endif %}
+      {% if t.death_audit.in_enemy_obs > 0 %}<span class="px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 font-semibold">Sob Ward inimiga: {{ t.death_audit.in_enemy_obs }}</span>{% endif %}
+      {% if t.death_audit.smoke_gank > 0 %}<span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-semibold">Smoke (perdoável): {{ t.death_audit.smoke_gank }}</span>{% endif %}
+      {% if t.death_audit.chain_stunned > 0 %}<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">Chain-stun: {{ t.death_audit.chain_stunned }}</span>{% endif %}
+      {% if t.death_audit.pocket_gold > 0 %}<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">&gt;2k ouro: {{ t.death_audit.pocket_gold }}</span>{% endif %}
+      {% if t.death_audit.late_no_buyback > 0 %}<span class="px-2 py-0.5 rounded bg-red-600/30 text-red-200 font-bold">Sem BB (35m+): {{ t.death_audit.late_no_buyback }}</span>{% endif %}
+      {% if t.death_audit.traded_objective > 0 %}<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">Troca obj: {{ t.death_audit.traded_objective }}</span>{% endif %}
+    </div>
+    <div class="space-y-1.5 max-h-60 overflow-y-auto pr-1 text-[11px]">
+      {% for dr in t.death_audit.rows %}
+      <div class="p-2 rounded-lg bg-slate-900/75 border border-slate-800">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono font-bold text-red-300">{{ dr.time_str }} <span class="font-sans text-white font-semibold">vs {{ dr.killer }}</span></span>
+          <button type="button" data-sec="{{ dr.time }}" data-label="Morte aos {{ dr.time_str }} para {{ dr.killer }}" onclick="jumpToSec(this.dataset.sec, this.dataset.label)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 cursor-pointer">📍</button>
+        </div>
+        <div class="text-slate-400 mt-0.5">
+          Livre: <span class="text-slate-200">{{ dr.unblocked_sec }}s</span> · Stun: {{ dr.blocked_sec }}s · Mana: {{ dr.mana }} · Ouro: {{ dr.unspent_gold }}g · Aliados: {{ dr.allies_nearby }}
+        </div>
+        {% if dr.tags %}
+        <div class="flex flex-wrap gap-1 mt-1">
+          {% for tg in dr.tags %}
+          <span class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 text-[10px]">{{ tg }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-400">Reprocesse o mapa 2D para ativar o Raio-X completo de mortes (cadeia de controle, mana, buyback e wards).</p>
+    {% endif %}
+  </div>
+
+</div>
+{% endif %}
+
+<!-- Workspace 2 Colunas: Mapa da Partida Interativo (Esquerda) + Lance a Lance (Direita) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6 items-start">
+
+  <!-- Coluna Esquerda: Mapa da Partida 2D Interativo (Sticky) -->
+  <div class="lg:col-span-5 lg:sticky lg:top-16">
+    <div id="mapWidgetCard" class="card rounded-2xl p-4">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <span>🗺️ Mapa da partida</span>
+          <span id="mapClockBadge" class="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono text-xs">00:00</span>
+        </h3>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnExpandMap" onclick="toggleMapFullscreen()" title="Maximizar mapa" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer">⛶ Expandir</button>
+          <a href="https://dota2replay.com/replay?match={{ t.match_id }}" target="_blank" class="px-2 py-1 rounded bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 text-xs font-semibold">3D ↗</a>
+        </div>
+      </div>
+
+      <!-- Abas do Mapa -->
+      <div class="flex gap-1.5 mb-3 text-xs">
+        <button type="button" data-map-tab="jogadas" onclick="setMapTab('jogadas')" class="map-tab-btn px-2.5 py-1 rounded-lg font-semibold bg-emerald-600 text-white cursor-pointer">Jogadas-chave</button>
+        <button type="button" data-map-tab="momento" onclick="setMapTab('momento')" class="map-tab-btn px-2.5 py-1 rounded-lg font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Momento</button>
+        <button type="button" data-map-tab="wards" onclick="setMapTab('wards')" class="map-tab-btn px-2.5 py-1 rounded-lg font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Wards</button>
+      </div>
+
+      <!-- Estado: Carregando ou Indisponível -->
+      <div id="mapUnavailable" class="hidden p-5 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
+        <div class="text-sm font-semibold text-slate-200 mb-1">Mapa 2D ainda não extraído para esta partida</div>
+        <p class="text-xs text-slate-400 mb-3">Baixe o replay da Valve automaticamente (~8s) para gerar o mapa animado com os 10 heróis, torres e wards (o arquivo .dem temporário é apagado em seguida).</p>
+        <form action="/reprocessar-mapa/{{ t.match_id }}" method="post" onsubmit="this.querySelector('button').innerText='Baixando e gerando Mapa 2D...'; this.querySelector('button').disabled=true;">
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer">
+            Gerar Mapa 2D Agora
+          </button>
+        </form>
+      </div>
+
+      <!-- Viewport do Mapa 2D (Canvas) -->
+      <div id="mapPlayerBody" class="hidden">
+        <div class="relative w-full aspect-square rounded-xl overflow-hidden border border-slate-700/80 bg-slate-950">
+          <canvas id="dotaMapCanvas" width="700" height="700" class="w-full h-full block cursor-pointer"></canvas>
+        </div>
+
+        <!-- Barra de Legenda / Jogada Ativa -->
+        <div id="mapPlayCaptionBar" class="mt-2.5 p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+          <button type="button" onclick="stepKeyPlay(-1)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">◀</button>
+          <div id="mapPlayCaptionText" class="text-slate-200 truncate text-center flex-1 font-medium">Selecione um lance ou aperte Play</div>
+          <button type="button" onclick="stepKeyPlay(1)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">▶</button>
+        </div>
+
+        <!-- Controles de Playback + Scrubber -->
+        <div class="mt-3 space-y-2">
+          <div class="flex items-center gap-2">
+            <button type="button" id="btnMapPlay" onclick="toggleMapPlay()" class="w-9 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer">▶</button>
+            <button type="button" id="btnMapSpeed" onclick="cycleMapSpeed()" class="px-2.5 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono font-bold text-xs cursor-pointer">8x</button>
+            <div class="relative flex-1 flex items-center">
+              <div id="mapTickMarks" class="absolute inset-x-1 top-1/2 -translate-y-1/2 h-3 pointer-events-none"></div>
+              <input type="range" id="mapScrubber" min="0" max="{{ t.duration or 2400 }}" value="0" step="1" class="w-full accent-emerald-500 cursor-pointer relative z-10" />
+            </div>
+            <span id="mapDurationLabel" class="text-[11px] font-mono text-slate-400">{{ t.duration_str }}</span>
+          </div>
+
+          <!-- Legenda Visual -->
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 border border-white inline-block"></span> Você</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Aliados</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></span> Inimigos</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-yellow-400 inline-block"></span> Obs nossa</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span> Sentry</span>
+            <span id="mapWardsStats" class="text-slate-300 font-mono ml-auto"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Coluna Direita: Lance a Lance -->
+  <div class="lg:col-span-7">
+    <h3 class="text-lg font-bold text-white mb-3">Lance a lance ({{ lances | length }} momentos)</h3>
+    <div class="space-y-3">
+      {% for l in lances %}
+      <details id="lance-{{ loop.index }}" open class="card rounded-xl overflow-hidden">
+        <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 hover:bg-slate-800/40">
+          <div class="flex items-center gap-3">
+            <span class="px-2 py-0.5 rounded font-mono text-xs font-bold
+              {% if l.verdict == 'acerto' %}bg-emerald-500/20 text-emerald-300{% else %}bg-red-500/20 text-red-300{% endif %}">
+              {{ "✓" if l.verdict == "acerto" else "✕" }} {{ l.time_str }}
+            </span>
+            <span class="font-semibold text-white text-sm">{{ l.headline }}</span>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            {% if l.severity %}
+            <span class="px-2 py-0.5 rounded font-bold
+              {% if l.severity == 'CRÍTICO' %}bg-red-600/35 text-red-200 border border-red-500/60
+              {% elif l.severity == 'GRAVE' %}bg-orange-500/25 text-orange-200 border border-orange-500/40
+              {% elif l.severity == 'MODERADO' %}bg-amber-500/20 text-amber-200 border border-amber-500/30
+              {% elif l.severity == 'LEVE' %}bg-slate-700 text-slate-300
+              {% elif l.severity == 'DECISIVO' %}bg-emerald-500/25 text-emerald-200 border border-emerald-400/50
+              {% else %}bg-emerald-500/15 text-emerald-300{% endif %}">
+              {{ l.severity }}
+            </span>
+            {% endif %}
+            {% if l.rule_id %}<span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">{{ l.rule_id }}</span>{% endif %}
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">{{ l.phase }}</span>
+          </div>
+        </summary>
+        <div class="px-4 pb-4 pt-2 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          {% if l.consequence %}
+          <div class="md:col-span-2 px-3 py-2 rounded-lg text-xs font-semibold
+            {% if l.verdict == 'acerto' %}bg-emerald-950/40 text-emerald-300 border border-emerald-800/40
+            {% elif l.severity == 'CRÍTICO' %}bg-red-950/60 text-red-200 border border-red-700/60
+            {% elif l.severity == 'GRAVE' %}bg-orange-950/50 text-orange-200 border border-orange-700/50
+            {% else %}bg-slate-900/80 text-slate-300 border border-slate-800{% endif %}">
+            Impacto real: {{ l.consequence }}
+          </div>
+          {% endif %}
+          <div class="p-3 rounded-lg bg-slate-900/70">
+            <div class="text-xs uppercase text-slate-400 font-semibold mb-1">O que você fez</div>
+            <p class="text-slate-200">{{ l.o_que_fez }}</p>
+          </div>
+          <div class="p-3 rounded-lg {% if l.verdict == 'acerto' %}bg-emerald-950/30 border border-emerald-800/40{% else %}bg-amber-950/25 border border-amber-800/40{% endif %}">
+            <div class="text-xs uppercase {% if l.verdict == 'acerto' %}text-emerald-400{% else %}text-amber-400{% endif %} font-semibold mb-1">
+              {{ "Repita" if l.verdict == "acerto" else "O que deveria ter feito" }}
+            </div>
+            <p class="text-slate-100">{{ l.o_que_fazer }}</p>
+          </div>
+          <div class="md:col-span-2 text-xs text-slate-300 space-y-1">
+            <div><strong class="text-slate-200">Por quê:</strong> {{ l.porque }}</div>
+            <div><strong class="text-slate-200">Contexto:</strong> {{ l.contexto }}</div>
+            <div class="pt-2 flex flex-wrap gap-3">
+              <button type="button" onclick="jumpToPlay({{ loop.index0 }})" class="px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 font-semibold cursor-pointer">
+                📍 Ver no mapa ({{ l.time_str }})
+              </button>
+              <a href="https://dota2replay.com/replay?match={{ t.match_id }}&t={{ l.time }}" target="_blank" class="px-2.5 py-1 rounded bg-sky-600/15 hover:bg-sky-600/30 text-sky-400 font-semibold">
+                ▶ Ver no Replay 3D ({{ l.time_str }})
+              </a>
+            </div>
+          </div>
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Script do Player 2D Interativo do Mapa da Partida -->
+<script>
+(() => {
+  const MATCH_ID = {{ t.match_id }};
+  const PLAYS = {{ lances | tojson }};
+  const SPEEDS = [1, 2, 8, 30];
+  let speedIdx = 2; // 8x padrão
+  let mapData = null;
+  let currentSec = PLAYS.length ? (PLAYS[0].time || 0) : 0;
+  let activePlayIdx = 0;
+  let activeTab = 'jogadas';
+  let playing = false;
+  let lastRafTs = null;
+  let isFullscreen = false;
+
+  const canvas = document.getElementById('dotaMapCanvas');
+  const ctx = canvas.getContext('2d');
+  const scrubber = document.getElementById('mapScrubber');
+  const clockBadge = document.getElementById('mapClockBadge');
+  const captionText = document.getElementById('mapPlayCaptionText');
+  const captionBar = document.getElementById('mapPlayCaptionBar');
+  const btnPlay = document.getElementById('btnMapPlay');
+  const btnSpeed = document.getElementById('btnMapSpeed');
+  const wardsStats = document.getElementById('mapWardsStats');
+
+  const bgImg = new Image();
+  bgImg.src = '/static/minimap.jpg';
+  bgImg.onload = () => drawMap();
+
+  const heroImages = {};
+
+  function fmtMMSS(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function findFrameIdx(sec) {
+    const frames = mapData.frames;
+    let lo = 0, hi = frames.length - 1, ans = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid].t <= sec) { ans = mid; lo = mid + 1; }
+      else { hi = mid - 1; }
+    }
+    return ans;
+  }
+
+  function drawMap() {
+    if (!mapData || !mapData.available) return;
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. Terreno oficial do Dota 2
+    if (bgImg.complete && bgImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.filter = 'brightness(1.18) saturate(1.08)';
+      ctx.drawImage(bgImg, 0, 0, W, H);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(8, 12, 20, 0.24)';
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Linha diagonal do rio
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 7]);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(W, H);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Torres e Barracks de pé neste segundo
+    for (const tw of mapData.towers) {
+      if (tw.destroyed_at >= 0 && tw.destroyed_at <= currentSec) continue;
+      const tx = (tw.x / 1000) * W;
+      const ty = (tw.y / 1000) * H;
+      const sz = tw.kind === 'tower' ? 11 : 8;
+      const isAlly = (tw.team === 2) === mapData.my_is_radiant;
+      ctx.fillStyle = isAlly ? '#4ade80' : '#f87171';
+      ctx.strokeStyle = '#0b0f17';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(tx - sz / 2, ty - sz / 2, sz, sz);
+      ctx.strokeRect(tx - sz / 2, ty - sz / 2, sz, sz);
+    }
+
+    // 3. Aba WARDS (mostra TODAS as wards da partida com status dewarded vs inteira)
+    if (activeTab === 'wards') {
+      let obsCount = 0, senCount = 0, dewardedCount = 0;
+      for (const w of mapData.wards) {
+        const wx = (w.x / 1000) * W;
+        const wy = (w.y / 1000) * H;
+        const isAlly = (w.team === 2) === mapData.my_is_radiant;
+        if (w.type === 'obs') obsCount++; else senCount++;
+        if (w.dewarded) dewardedCount++;
+        if (w.type === 'obs') {
+          ctx.beginPath();
+          ctx.arc(wx, wy, W * 0.085, 0, Math.PI * 2);
+          ctx.fillStyle = isAlly ? 'rgba(242, 194, 48, 0.10)' : 'rgba(248, 113, 113, 0.08)';
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(wx, wy, w.type === 'obs' ? 6 : 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = w.type === 'sen' ? '#38bdf8' : (w.dewarded ? '#fb923c' : (isAlly ? '#f2c230' : '#f87171'));
+        ctx.fill();
+        ctx.strokeStyle = '#0b0f17';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      wardsStats.textContent = `${obsCount} Obs · ${senCount} Sen · ${dewardedCount} derrubadas`;
+      return;
+    }
+
+    // 4. Wards ATIVAS no instante currentSec (com círculo de visão real)
+    let activeObs = 0, activeSen = 0;
+    for (const w of mapData.wards) {
+      if (currentSec < w.start || (w.end >= 0 && currentSec > w.end)) continue;
+      const wx = (w.x / 1000) * W;
+      const wy = (w.y / 1000) * H;
+      const isAlly = (w.team === 2) === mapData.my_is_radiant;
+      if (w.type === 'obs') {
+        activeObs++;
+        ctx.beginPath();
+        ctx.arc(wx, wy, W * 0.095, 0, Math.PI * 2);
+        ctx.fillStyle = isAlly ? 'rgba(242, 194, 48, 0.14)' : 'rgba(248, 113, 113, 0.12)';
+        ctx.fill();
+        ctx.strokeStyle = isAlly ? 'rgba(242, 194, 48, 0.45)' : 'rgba(248, 113, 113, 0.40)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else {
+        activeSen++;
+      }
+      ctx.beginPath();
+      ctx.arc(wx, wy, w.type === 'obs' ? 5.5 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = w.type === 'sen' ? '#38bdf8' : (isAlly ? '#f2c230' : '#f87171');
+      ctx.fill();
+      ctx.strokeStyle = '#0b0f17';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    wardsStats.textContent = `Ativas: ${activeObs} Obs · ${activeSen} Sen`;
+
+    // 5. Rastros de movimento (últimos 5 frames = ~10 segundos) + 10 Heróis
+    const fIdx = findFrameIdx(currentSec);
+    const frame = mapData.frames[fIdx];
+    const recentDeadSlots = new Set();
+    for (const d of mapData.deaths) {
+      if (d.t <= currentSec && currentSec - d.t <= 20) recentDeadSlots.add(d.slot);
+    }
+
+    // Desenha rastros primeiro
+    for (const pl of mapData.players) {
+      const idx = pl.idx;
+      const pts = [];
+      for (let k = Math.max(0, fIdx - 5); k <= fIdx; k++) {
+        const pt = mapData.frames[k].p[idx];
+        if (pt && pt[2] === 1 && (pt[0] > 0 || pt[1] > 0)) {
+          pts.push([(pt[0] / 1000) * W, (pt[1] / 1000) * H]);
+        }
+      }
+      if (pts.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = pl.is_me ? 'rgba(255,255,255,0.75)' : (pl.is_ally ? 'rgba(74, 222, 128, 0.50)' : 'rgba(248, 113, 113, 0.50)');
+        ctx.lineWidth = pl.is_me ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Desenha ícones dos 10 heróis (você por último para ficar sempre por cima)
+    const orderedPlayers = [...mapData.players].sort((a, b) => (a.is_me ? 1 : 0) - (b.is_me ? 1 : 0));
+    for (const pl of orderedPlayers) {
+      const pt = frame.p[pl.idx];
+      if (!pt || (pt[0] === 0 && pt[1] === 0)) continue;
+      const hx = (pt[0] / 1000) * W;
+      const hy = (pt[1] / 1000) * H;
+      const alive = pt[2] === 1;
+      const recentlyDead = recentDeadSlots.has(pl.slot);
+      if (!alive && !recentlyDead) continue;
+
+      const r = pl.is_me ? 16 : 13;
+      ctx.save();
+      if (!alive) ctx.globalAlpha = 0.55;
+
+      // Círculo de fundo + retrato
+      ctx.beginPath();
+      ctx.arc(hx, hy, r, 0, Math.PI * 2);
+      ctx.fillStyle = pl.is_ally ? '#064e3b' : '#7f1d1d';
+      ctx.fill();
+
+      const img = heroImages[pl.idx];
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(hx, hy, r - 1.5, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, hx - r, hy - r, r * 2, r * 2);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pl.short_name, hx, hy);
+      }
+
+      // Borda do time (branca grossa para VOCÊ)
+      ctx.beginPath();
+      ctx.arc(hx, hy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = pl.is_me ? '#ffffff' : (pl.is_ally ? '#4ade80' : '#f87171');
+      ctx.lineWidth = pl.is_me ? 3.2 : 2.2;
+      ctx.stroke();
+
+      // Risco vermelho diagonal se morreu nos últimos 20s
+      if (recentlyDead) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(hx - r + 2, hy - r + 2);
+        ctx.lineTo(hx + r - 2, hy + r - 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 6. Pinos das Jogadas-chave (apenas na aba 'jogadas')
+    if (activeTab === 'jogadas') {
+      PLAYS.forEach((pl, idx) => {
+        if (pl.x == null || pl.y == null) return;
+        const px = (pl.x / 1000) * W;
+        const py = (pl.y / 1000) * H;
+        const isActive = idx === activePlayIdx;
+        const pr = isActive ? 13 : 9;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fillStyle = pl.verdict === 'acerto' ? '#10b981' : '#ef4444';
+        ctx.fill();
+        ctx.strokeStyle = isActive ? '#ffffff' : '#0b0f17';
+        ctx.lineWidth = isActive ? 2.8 : 1.6;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold ${isActive ? 12 : 9}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pl.verdict === 'acerto' ? '✓' : '✕', px, py + 0.5);
+        ctx.restore();
+      });
+    }
+  }
+
+  function updateClockUI() {
+    clockBadge.textContent = fmtMMSS(currentSec);
+    scrubber.value = Math.floor(currentSec);
+  }
+
+  function rafLoop(ts) {
+    if (!playing || !mapData) return;
+    if (lastRafTs != null) {
+      const dtSec = (ts - lastRafTs) / 1000;
+      currentSec += dtSec * SPEEDS[speedIdx];
+      if (currentSec >= mapData.duration) {
+        currentSec = mapData.duration;
+        playing = false;
+        btnPlay.textContent = '▶';
+      }
+      updateClockUI();
+      drawMap();
+    }
+    lastRafTs = ts;
+    if (playing) requestAnimationFrame(rafLoop);
+  }
+
+  window.toggleMapPlay = () => {
+    if (!mapData) return;
+    playing = !playing;
+    btnPlay.textContent = playing ? '❚❚' : '▶';
+    lastRafTs = null;
+    if (playing) {
+      if (currentSec >= mapData.duration) currentSec = 0;
+      requestAnimationFrame(rafLoop);
+    }
+  };
+
+  window.cycleMapSpeed = () => {
+    speedIdx = (speedIdx + 1) % SPEEDS.length;
+    btnSpeed.textContent = `${SPEEDS[speedIdx]}x`;
+  };
+
+  window.setMapTab = (tab) => {
+    activeTab = tab;
+    document.querySelectorAll('.map-tab-btn').forEach(b => {
+      const on = b.dataset.mapTab === tab;
+      b.className = `map-tab-btn px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${on ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`;
+    });
+    captionBar.style.display = (tab === 'jogadas') ? 'flex' : 'none';
+    drawMap();
+  };
+
+  window.jumpToSec = (sec, label) => {
+    currentSec = Math.max(0, Number(sec) || 0);
+    if (label) captionText.textContent = label;
+    setMapTab('momento');
+    updateClockUI();
+    drawMap();
+    document.getElementById('mapWidgetCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  window.jumpToPlay = (idx) => {
+    if (!PLAYS[idx]) return;
+    activePlayIdx = idx;
+    const pl = PLAYS[idx];
+    currentSec = pl.time || 0;
+    captionText.textContent = `${pl.time_str} · ${pl.headline}`;
+    setMapTab('jogadas');
+    updateClockUI();
+    drawMap();
+    document.getElementById('mapWidgetCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  window.stepKeyPlay = (delta) => {
+    if (!PLAYS.length) return;
+    const next = (activePlayIdx + delta + PLAYS.length) % PLAYS.length;
+    window.jumpToPlay(next);
+  };
+
+  window.toggleMapFullscreen = () => {
+    const card = document.getElementById('mapWidgetCard');
+    const btn = document.getElementById('btnExpandMap');
+    isFullscreen = !isFullscreen;
+    if (isFullscreen) {
+      card.classList.add('fixed', 'inset-4', 'z-50', 'max-w-2xl', 'mx-auto', 'overflow-y-auto', 'shadow-2xl');
+      btn.textContent = '✕ Fechar';
+    } else {
+      card.classList.remove('fixed', 'inset-4', 'z-50', 'max-w-2xl', 'mx-auto', 'overflow-y-auto', 'shadow-2xl');
+      btn.textContent = '⛶ Expandir';
+    }
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isFullscreen) window.toggleMapFullscreen();
+  });
+
+  scrubber.addEventListener('input', (e) => {
+    currentSec = Number(e.target.value);
+    updateClockUI();
+    drawMap();
+  });
+
+  // Clique nos pinos do canvas
+  canvas.addEventListener('click', (e) => {
+    if (activeTab !== 'jogadas' || !PLAYS.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * 1000;
+    const cy = ((e.clientY - rect.top) / rect.height) * 1000;
+    let bestIdx = -1, bestDist = 45;
+    PLAYS.forEach((pl, idx) => {
+      if (pl.x == null || pl.y == null) return;
+      const d = Math.hypot(cx - pl.x, cy - pl.y);
+      if (d < bestDist) { bestDist = d; bestIdx = idx; }
+    });
+    if (bestIdx >= 0) window.jumpToPlay(bestIdx);
+  });
+
+  // Carrega telemetria 2D do backend
+  fetch(`/api/mapa/${MATCH_ID}`)
+    .then(r => r.json())
+    .then(data => {
+      if (!data.available) {
+        document.getElementById('mapUnavailable').classList.remove('hidden');
+        return;
+      }
+      mapData = data;
+      scrubber.max = data.duration || 2400;
+      document.getElementById('mapPlayerBody').classList.remove('hidden');
+
+      // Carrega retratos dos 10 heróis
+      data.players.forEach(pl => {
+        if (pl.icon_url) {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.src = pl.icon_url;
+          im.onload = () => drawMap();
+          heroImages[pl.idx] = im;
+        }
+      });
+
+      // Renderiza ticks coloridos no scrubber para cada jogada-chave
+      const tickBox = document.getElementById('mapTickMarks');
+      const dur = Math.max(1, data.duration || 2400);
+      PLAYS.forEach(pl => {
+        const pct = Math.min(100, Math.max(0, (pl.time / dur) * 100));
+        const dot = document.createElement('span');
+        dot.style.left = `${pct}%`;
+        dot.className = `absolute top-0 w-1 h-3 rounded ${pl.verdict === 'acerto' ? 'bg-emerald-400' : 'bg-red-500'}`;
+        tickBox.appendChild(dot);
+      });
+
+      if (PLAYS.length) {
+        captionText.textContent = `${PLAYS[0].time_str} · ${PLAYS[0].headline}`;
+      }
+      updateClockUI();
+      drawMap();
+    })
+    .catch(() => {
+      document.getElementById('mapUnavailable').classList.remove('hidden');
+    });
+})();
+</script>
+
+<!-- Análise Completa do Time (5 Jogadores) & Pior da Partida -->
+{% if t.team_analysis %}
+<div class="mb-6">
+  <h3 class="text-lg font-bold text-white mb-3">Análise Completa do Time (5 Jogadores) &amp; Veredito</h3>
+
+  {% if t.team_verdict %}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+    <div class="card rounded-xl p-4 border-l-4 border-l-red-500">
+      <div class="text-xs uppercase font-bold text-red-400">Pior da Partida no Time</div>
+      <div class="mt-1 flex items-center gap-2">
+        <span class="text-lg font-bold text-white">{{ t.team_verdict.worst_hero }}</span>
+        <span class="px-2 py-0.5 rounded bg-slate-800 text-xs text-slate-300">Pos {{ t.team_verdict.worst_pos }}</span>
+        {% if t.team_verdict.worst_is_me %}<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs font-bold">VOCÊ</span>{% endif %}
+      </div>
+      <p class="text-xs text-slate-300 mt-2 leading-relaxed">{{ t.team_verdict.worst_reason }}</p>
+    </div>
+    <div class="card rounded-xl p-4 border-l-4 border-l-emerald-400">
+      <div class="text-xs uppercase font-bold text-emerald-400">Melhor do Time (MVP)</div>
+      <div class="mt-1 flex items-center gap-2">
+        <span class="text-lg font-bold text-white">{{ t.team_verdict.best_hero }}</span>
+        <span class="px-2 py-0.5 rounded bg-slate-800 text-xs text-slate-300">Pos {{ t.team_verdict.best_pos }}</span>
+        {% if t.team_verdict.best_is_me %}<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">VOCÊ</span>{% endif %}
+      </div>
+      <p class="text-xs text-slate-300 mt-2">KDA {{ t.team_verdict.best_kda }} · Maior impacto positivo e menor peso de erros no time.</p>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Tabela comparativa de intensidade dos 5 jogadores -->
+  <div class="card rounded-xl p-4 mb-4 overflow-x-auto">
+    <table class="w-full text-xs text-left">
+      <thead class="text-slate-400 uppercase border-b border-slate-800">
+        <tr>
+          <th class="py-2">#</th>
+          <th class="py-2">Jogador / Herói</th>
+          <th class="py-2">Pos</th>
+          <th class="py-2">KDA</th>
+          <th class="py-2">GPM</th>
+          <th class="py-2 text-center text-red-400">Crítico</th>
+          <th class="py-2 text-center text-orange-400">Grave</th>
+          <th class="py-2 text-center text-amber-300">Moderado</th>
+          <th class="py-2 text-center text-slate-400">Leve</th>
+          <th class="py-2 text-center text-emerald-400">Acertos</th>
+          <th class="py-2 text-right">Pts Erro</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800/70">
+        {% for m in t.team_analysis %}
+        <tr class="{% if m.rank == 5 %}bg-red-950/25{% elif m.is_me %}bg-indigo-950/25{% endif %}">
+          <td class="py-2.5 font-mono font-bold {% if m.rank == 1 %}text-emerald-400{% elif m.rank == 5 %}text-red-400{% else %}text-slate-400{% endif %}">{{ m.rank }}º</td>
+          <td class="py-2.5 font-semibold text-white">
+            {{ m.hero_name }}
+            {% if m.is_me %}<span class="ml-1 px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 text-[10px]">VOCÊ</span>{% endif %}
+            {% if m.rank == 5 %}<span class="ml-1 px-1.5 py-0.5 rounded bg-red-500/25 text-red-200 text-[10px]">PIOR</span>{% endif %}
+          </td>
+          <td class="py-2.5 text-slate-300">Pos {{ m.position }}</td>
+          <td class="py-2.5 font-mono text-slate-200">{{ m.kda }}</td>
+          <td class="py-2.5 font-mono text-slate-300">{{ m.gpm }}</td>
+          <td class="py-2.5 text-center font-bold {% if m.severity_counts['CRÍTICO'] > 0 %}text-red-300{% else %}text-slate-600{% endif %}">{{ m.severity_counts['CRÍTICO'] }}</td>
+          <td class="py-2.5 text-center font-bold {% if m.severity_counts['GRAVE'] > 0 %}text-orange-300{% else %}text-slate-600{% endif %}">{{ m.severity_counts['GRAVE'] }}</td>
+          <td class="py-2.5 text-center font-semibold {% if m.severity_counts['MODERADO'] > 0 %}text-amber-300{% else %}text-slate-600{% endif %}">{{ m.severity_counts['MODERADO'] }}</td>
+          <td class="py-2.5 text-center text-slate-300">{{ m.severity_counts['LEVE'] }}</td>
+          <td class="py-2.5 text-center font-semibold text-emerald-400">{{ m.acertos | length }}</td>
+          <td class="py-2.5 text-right font-mono font-bold {% if m.error_score >= 15 %}text-red-400{% elif m.error_score >= 8 %}text-amber-300{% else %}text-slate-300{% endif %}">{{ m.error_score }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Detalhe individual de erros e acertos de cada aliado -->
+  <div class="space-y-2.5">
+    {% for m in t.team_analysis %}
+    <details class="card rounded-xl overflow-hidden" {% if m.rank == 5 %}open{% endif %}>
+      <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 hover:bg-slate-800/40">
+        <div class="flex items-center gap-2.5">
+          <span class="font-mono text-xs font-bold {% if m.rank == 1 %}text-emerald-400{% elif m.rank == 5 %}text-red-400{% else %}text-slate-400{% endif %}">{{ m.rank }}º</span>
+          <span class="font-semibold text-white text-sm">{{ m.hero_name }}</span>
+          <span class="text-xs text-slate-400">Pos {{ m.position }} · {{ m.kda }} · {{ m.gpm }} GPM</span>
+          {% if m.is_me %}<span class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 text-[10px] font-bold">VOCÊ</span>{% endif %}
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-red-300 font-semibold">{{ m.erros | length }} erro(s) ({{ m.error_score }} pts)</span>
+          <span class="text-emerald-300 font-semibold">{{ m.acertos | length }} acerto(s)</span>
+        </div>
+      </summary>
+      <div class="px-4 pb-4 pt-2 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div>
+          <div class="uppercase font-bold text-red-400 mb-2">Onde Errou (por intensidade)</div>
+          {% if m.erros %}
+          <div class="space-y-2">
+            {% for e in m.erros %}
+            <div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 rounded font-bold text-[10px]
+                  {% if e.severity == 'CRÍTICO' %}bg-red-600/35 text-red-200
+                  {% elif e.severity == 'GRAVE' %}bg-orange-500/25 text-orange-200
+                  {% elif e.severity == 'MODERADO' %}bg-amber-500/20 text-amber-200
+                  {% else %}bg-slate-700 text-slate-300{% endif %}">{{ e.severity }}</span>
+                <span class="font-mono text-slate-400">{{ e.time_str }}</span>
+                <span class="font-semibold text-white">{{ e.headline }}</span>
+              </div>
+              <div class="text-slate-300 mt-1">{{ e.facts }}</div>
+              <div class="text-amber-300/90 mt-0.5 font-medium">→ {{ e.consequence }}</div>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-slate-400">Nenhum erro relevante detectado.</p>
+          {% endif %}
+        </div>
+        <div>
+          <div class="uppercase font-bold text-emerald-400 mb-2">Onde Acertou</div>
+          {% if m.acertos %}
+          <div class="space-y-2">
+            {% for ac in m.acertos %}
+            <div class="p-2.5 rounded-lg bg-emerald-950/25 border border-emerald-800/35">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold text-[10px]">{{ ac.severity }}</span>
+                <span class="font-mono text-emerald-300">{{ ac.time_str }}</span>
+                <span class="font-semibold text-white">{{ ac.headline }}</span>
+              </div>
+              <div class="text-slate-300 mt-1">{{ ac.facts }}</div>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-slate-400">Sem destaques positivos relevantes detectados.</p>
+          {% endif %}
+        </div>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- Na Próxima Partida -->
+<div class="card rounded-xl p-5 mb-6 border-l-4 border-l-emerald-400">
+  <h3 class="text-base font-bold text-white mb-3">Na próxima partida (Top 3 prioridades)</h3>
+  <div class="space-y-3">
+    {% for item in ai.proxima_partida %}
+    <div class="flex gap-3 items-start">
+      <span class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-xs font-bold shrink-0">{{ item.prioridade }}</span>
+      <div>
+        <div class="font-semibold text-white text-sm">{{ item.titulo }}</div>
+        <div class="text-xs text-slate-300 mt-0.5">{{ item.acao }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Limitações -->
+<div class="card rounded-xl p-4 text-xs text-slate-400">
+  <strong class="text-slate-300">O que esta análise automática v2 avalia vs limites:</strong>
+  o parser local v2 mede cadeia real de stuns/silences, mana, ouro parado/buyback, wards aliadas/inimigas, uso de itens ativos (inclusive em ilusões), saves em aliados, ults multi-herói e Win-Probability.
+  Ainda ficam de fora: comunicação de voz do time, câmera do jogador e intenção de cliques cancelados (para alertas ao vivo, use o Copiloto GSI).
+</div>
+
+{% endblock %}

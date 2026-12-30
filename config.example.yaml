@@ -1,0 +1,38 @@
+# Exemplo de configuração do Dota 2 AI Assistant (copie para config.yaml e preencha seu Steam ID 32-bit)
+steam:
+  account_id: 0
+  accounts:
+    - id: 0
+      label: "Conta Principal"
+  auto_delete_dem_after_save: true
+  default_position: 1  # 1=Carry, 2=Mid, 3=Offlane, 4=Soft Support, 5=Hard Support
+
+ollama:
+  base_url: "http://127.0.0.1:11434"
+  model: "qwen2.5:14b"
+  timeout_seconds: 180
+  temperature: 0.35
+  num_ctx: 6144
+
+opendota:
+  base_url: "https://api.opendota.com/api"
+  api_key: ""
+  parse_poll_seconds: 6
+  parse_max_wait_seconds: 120
+
+web:
+  host: "127.0.0.1"
+  port: 8765
+
+gsi:
+  host: "127.0.0.1"
+  port: 8766
+  auth_token: "dota_assistant_local_token"
+  dota_cfg_dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\dota 2 beta\\game\\dota\\cfg"
+  voice_enabled: true
+  voice_rate: 185
+  farm_targets_pos1:
+    5: 25
+    10: 55
+    15: 105
+    20: 165

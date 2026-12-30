@@ -1,0 +1,23 @@
+# Local personal config & runtime databases/caches
+config.yaml
+data/assistant.db
+data/assistant.db-*
+data/matches_cache/
+data/benchmarks_*.json
+data/matchups_*.json
+data/heroes_cache.json
+
+# Compiled binaries & local replay artifacts
+bin/*.exe
+*.dem
+*.dem.bz2
+*.png
+
+# Python / OS
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.DS_Store
+Thumbs.db

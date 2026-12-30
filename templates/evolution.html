@@ -1,0 +1,431 @@
+{% extends "base.html" %}
+{% block title %}Evolução & Frequência de Erros · Dota 2 AI Assistant{% endblock %}
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold text-white">Evolução de Desempenho &amp; Frequência de Erros</h1>
+    <p class="text-xs text-slate-400 mt-1">
+      Acompanhamento cronológico das suas partidas salvas ({{ deleted_stats.count }} replays .dem limpos · {{ deleted_stats.freed_mb }} MB liberados no disco).
+    </p>
+  </div>
+  <!-- Filtro por Conta e Posição -->
+  <div class="flex flex-col items-end gap-2">
+    <div class="flex flex-wrap gap-1.5">
+      <a href="/evolucao?conta=todas&pos={{ selected_pos or 'todas' }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold {% if not selected_account %}bg-emerald-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">
+        Todas as Contas
+      </a>
+      {% for acc in accounts %}
+      <a href="/evolucao?conta={{ acc.id }}&pos={{ selected_pos or 'todas' }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold {% if selected_account == acc.id %}bg-emerald-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">
+        {{ acc.label }}
+      </a>
+      {% endfor %}
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+      <span class="text-slate-400 mr-1">Função:</span>
+      <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos=todas" class="px-2.5 py-1 rounded-lg font-semibold {% if not selected_pos %}bg-indigo-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">Todas</a>
+      {% for p in [1,2,3,4,5] %}
+      <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ p }}" class="px-2.5 py-1 rounded-lg font-semibold {% if selected_pos == p %}bg-indigo-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">Pos {{ p }}</a>
+      {% endfor %}
+      {% if evo.excluded_turbo > 0 %}
+      <span class="ml-2 px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px]">{{ evo.excluded_turbo }} Turbo(s) filtrados</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if evo.total_matches == 0 %}
+<div class="card rounded-xl p-8 text-center text-slate-400">
+  Nenhuma partida analisada ainda para este filtro. Analise partidas no Dashboard para gerar seus gráficos!
+</div>
+{% else %}
+
+<!-- KPIs & Tendências -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">Partidas &amp; Winrate</div>
+    <div class="mt-1 text-2xl font-bold text-white">{{ evo.total_matches }} <span class="text-base font-semibold text-emerald-400">({{ evo.winrate }}% WR)</span></div>
+    <div class="text-xs text-slate-400 mt-1">{{ evo.wins }} vitórias · Posição média no time: <strong class="text-white">{{ evo.avg_rank }}º</strong></div>
+  </div>
+
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">Média de Pontos de Erro</div>
+    <div class="mt-1 text-2xl font-bold {% if evo.avg_error_score <= 12 %}text-emerald-400{% elif evo.avg_error_score <= 22 %}text-amber-300{% else %}text-red-400{% endif %}">
+      {{ evo.avg_error_score }} pts
+    </div>
+    {% if evo.trends %}
+    <div class="text-xs mt-1 {% if evo.trends.error_improving %}text-emerald-400{% else %}text-red-400{% endif %}">
+      {{ "↓ Melhorando" if evo.trends.error_improving else "↑ Atenção" }} ({{ evo.trends.error_first }} → {{ evo.trends.error_recent }} pts)
+    </div>
+    {% else %}
+    <div class="text-xs text-slate-400 mt-1">Quanto menor, mais limpa a gameplay</div>
+    {% endif %}
+  </div>
+
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">GPM Médio</div>
+    <div class="mt-1 text-2xl font-bold text-sky-400">{{ evo.avg_gpm }}</div>
+    {% if evo.trends %}
+    <div class="text-xs mt-1 {% if evo.trends.gpm_improving %}text-emerald-400{% else %}text-amber-300{% endif %}">
+      {{ "↑ Subindo" if evo.trends.gpm_improving else "→ Oscilando" }} ({{ evo.trends.gpm_first }} → {{ evo.trends.gpm_recent }} GPM)
+    </div>
+    {% else %}
+    <div class="text-xs text-slate-400 mt-1">Economia média por minuto</div>
+    {% endif %}
+  </div>
+
+  <div class="card rounded-xl p-4">
+    <div class="text-xs text-slate-400 uppercase">Erros de Alta Frequência</div>
+    <div class="mt-1 text-2xl font-bold {% if evo.freq_high %}text-red-400{% else %}text-emerald-400{% endif %}">
+      {{ evo.freq_high | length }} padrão(ões)
+    </div>
+    <div class="text-xs text-slate-400 mt-1">{{ evo.freq_medium | length }} média · {{ evo.freq_low | length }} baixa frequência</div>
+  </div>
+</div>
+
+<!-- Gráficos de Evolução (Chart.js) -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
+  <div class="card rounded-xl p-5">
+    <h2 class="text-sm font-bold text-white mb-1">1. Evolução dos Pontos de Erro (Partida a Partida)</h2>
+    <p class="text-xs text-slate-400 mb-3">A linha verde tracejada mostra a média móvel (queda = melhora consistente).</p>
+    <canvas id="errorTrendChart" height="190"></canvas>
+  </div>
+
+  <div class="card rounded-xl p-5">
+    <h2 class="text-sm font-bold text-white mb-1">2. Graus de Intensidade por Partida</h2>
+    <p class="text-xs text-slate-400 mb-3">Quantidade de erros Críticos, Graves, Moderados e Leves em cada jogo.</p>
+    <canvas id="severityStackedChart" height="190"></canvas>
+  </div>
+
+  <div class="card rounded-xl p-5">
+    <h2 class="text-sm font-bold text-white mb-1">3. Evolução de Farm &amp; Economia (LH@10, LH@20 e GPM)</h2>
+    <p class="text-xs text-slate-400 mb-3">Acompanhe a consistência de lane (10 min) e aceleração (20 min).</p>
+    <canvas id="farmChart" height="190"></canvas>
+  </div>
+
+  <div class="card rounded-xl p-5">
+    <h2 class="text-sm font-bold text-white mb-1">4. Ranking dos Erros Mais Frequentes (% das Partidas)</h2>
+    <p class="text-xs text-slate-400 mb-3">Vermelho = Alta (&ge;35%) · Amarelo = Média (15–34%) · Azul = Baixa (&lt;15%).</p>
+    <canvas id="freqBarChart" height="190"></canvas>
+  </div>
+</div>
+
+<!-- Mapa de Calor Acumulado (Mortes & Wards) + Dossiê por Posição -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6 items-start">
+  <div class="lg:col-span-5 card rounded-xl p-5">
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <div>
+        <h2 class="text-sm font-bold text-white">🔥 Mapa de Calor Acumulado</h2>
+        <p class="text-xs text-slate-400">Agregado de {{ evo.heatmap.matches_with_map }} partida(s) com telemetria 2D.</p>
+      </div>
+      <div class="flex gap-1 text-[11px]">
+        <button type="button" data-hm="deaths" onclick="setHeatmapLayer('deaths')" class="hm-btn px-2 py-1 rounded bg-red-600 text-white font-semibold cursor-pointer">Mortes ({{ evo.heatmap.deaths | length }})</button>
+        <button type="button" data-hm="ally_obs" onclick="setHeatmapLayer('ally_obs')" class="hm-btn px-2 py-1 rounded bg-slate-800 text-slate-300 font-semibold cursor-pointer">Wards ({{ evo.heatmap.ally_obs | length }})</button>
+        <button type="button" data-hm="dewarded_obs" onclick="setHeatmapLayer('dewarded_obs')" class="hm-btn px-2 py-1 rounded bg-slate-800 text-slate-300 font-semibold cursor-pointer">Derrubadas ({{ evo.heatmap.dewarded_obs | length }})</button>
+      </div>
+    </div>
+    <div class="relative w-full aspect-square rounded-xl overflow-hidden border border-slate-700/80 bg-slate-950">
+      <canvas id="evoHeatmapCanvas" width="520" height="520" class="w-full h-full block"></canvas>
+    </div>
+    <p id="hmHint" class="text-[11px] text-slate-400 mt-2">Zonas mais quentes em vermelho mostram exatamente onde você mais morre ao longo das partidas.</p>
+  </div>
+
+  <div class="lg:col-span-7 card rounded-xl p-5">
+    <h2 class="text-sm font-bold text-white mb-1">📊 Dossiê por Posição (Pos 1–5)</h2>
+    <p class="text-xs text-slate-400 mb-3">Desempenho isolado por função (sem misturar métricas de Carry com Suporte).</p>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead class="text-slate-400 uppercase border-b border-slate-800">
+          <tr>
+            <th class="py-2">Função</th>
+            <th class="py-2">Partidas</th>
+            <th class="py-2">Vitórias</th>
+            <th class="py-2">Winrate</th>
+            <th class="py-2">GPM Médio</th>
+            <th class="py-2 text-right">Pts Erro Médio</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/70">
+          {% for rd in evo.role_dossier %}
+          <tr class="hover:bg-slate-800/30">
+            <td class="py-2.5 font-bold text-white">
+              <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ rd.position }}" class="hover:text-emerald-400">Pos {{ rd.position }}</a>
+            </td>
+            <td class="py-2.5 text-slate-300">{{ rd.matches }}</td>
+            <td class="py-2.5 text-slate-300">{{ rd.wins }}</td>
+            <td class="py-2.5 font-mono font-bold {% if rd.winrate >= 50 %}text-emerald-400{% else %}text-red-400{% endif %}">{{ rd.winrate }}%</td>
+            <td class="py-2.5 font-mono text-sky-300">{{ rd.avg_gpm }}</td>
+            <td class="py-2.5 text-right font-mono font-bold {% if rd.avg_error_score <= 12 %}text-emerald-400{% elif rd.avg_error_score <= 22 %}text-amber-300{% else %}text-red-400{% endif %}">{{ rd.avg_error_score }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Relatório Detalhado: Alta, Média e Baixa Frequência -->
+<div class="space-y-5">
+  <!-- ALTA FREQUÊNCIA -->
+  <div class="card rounded-xl p-5 border-l-4 border-l-red-500">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-base font-bold text-red-400">Erros de ALTA Frequência (&ge; 35% das partidas)</h2>
+        <p class="text-xs text-slate-400">Seus principais vícios recorrentes — corrigir estes itens traz o maior ganho imediato.</p>
+      </div>
+      <span class="px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 text-xs font-bold">{{ evo.freq_high | length }} item(ns)</span>
+    </div>
+    {% if evo.freq_high %}
+    <div class="space-y-3">
+      {% for e in evo.freq_high %}
+      <div class="p-3.5 rounded-lg bg-slate-900/80 border border-red-900/40">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-red-600/30 text-red-200 font-mono text-xs font-bold">{{ e.frequency_pct }}% dos jogos</span>
+            <span class="font-mono text-xs text-indigo-300">{{ e.rule_id }}</span>
+            <span class="font-bold text-white text-sm">{{ e.titulo }}</span>
+          </div>
+          <div class="text-xs text-slate-400">
+            {{ e.matches_count }}/{{ evo.total_matches }} partidas ({{ e.total_occurrences }}x total) ·
+            <span class="text-red-300">C:{{ e.severities['CRÍTICO'] }}</span>
+            <span class="text-orange-300">G:{{ e.severities['GRAVE'] }}</span>
+            <span class="text-amber-300">M:{{ e.severities['MODERADO'] }}</span>
+            <span class="text-slate-300">L:{{ e.severities['LEVE'] }}</span>
+          </div>
+        </div>
+        <div class="mt-2 text-xs text-emerald-300"><strong>Como corrigir:</strong> {{ e.acao }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-400">Excelente! Nenhum erro acima de 35% de frequência.</p>
+    {% endif %}
+  </div>
+
+  <!-- MÉDIA FREQUÊNCIA -->
+  <div class="card rounded-xl p-5 border-l-4 border-l-amber-400">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-base font-bold text-amber-300">Erros de MÉDIA Frequência (15% a 34% das partidas)</h2>
+        <p class="text-xs text-slate-400">Padrões secundários que aparecem em jogos específicos ou matchups difíceis.</p>
+      </div>
+      <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">{{ evo.freq_medium | length }} item(ns)</span>
+    </div>
+    {% if evo.freq_medium %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {% for e in evo.freq_medium %}
+      <div class="p-3 rounded-lg bg-slate-900/75 border border-slate-800">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-white text-sm">{{ e.titulo }}</span>
+          <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 font-mono text-xs font-bold">{{ e.frequency_pct }}% ({{ e.matches_count }}x)</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">
+          C:{{ e.severities['CRÍTICO'] }} · G:{{ e.severities['GRAVE'] }} · M:{{ e.severities['MODERADO'] }} · L:{{ e.severities['LEVE'] }}
+        </div>
+        <div class="mt-1.5 text-xs text-slate-300">{{ e.acao }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-400">Nenhum erro na faixa de média frequência.</p>
+    {% endif %}
+  </div>
+
+  <!-- BAIXA FREQUÊNCIA -->
+  <div class="card rounded-xl p-5 border-l-4 border-l-sky-400">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-base font-bold text-sky-400">Erros de BAIXA Frequência (&lt; 15% das partidas)</h2>
+        <p class="text-xs text-slate-400">Erros pontuais ou situacionais — baixa prioridade de treino.</p>
+      </div>
+      <span class="px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 text-xs font-bold">{{ evo.freq_low | length }} item(ns)</span>
+    </div>
+    {% if evo.freq_low %}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+      {% for e in evo.freq_low %}
+      <div class="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800/80 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-slate-200">{{ e.titulo }}</span>
+          <span class="font-mono text-sky-300 font-bold">{{ e.frequency_pct }}%</span>
+        </div>
+        <div class="text-slate-400 mt-0.5">{{ e.matches_count }} partida(s)</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-400">Nenhum erro isolado registrado nesta faixa.</p>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  const chartsData = {{ evo.charts | tojson }};
+  const rankedErrors = {{ evo.all_errors_ranked | tojson }};
+  const gridColor = 'rgba(148, 163, 184, 0.12)';
+  const tickColor = '#94a3b8';
+
+  // 1. Pontos de Erro + Média Móvel
+  new Chart(document.getElementById('errorTrendChart'), {
+    type: 'line',
+    data: {
+      labels: chartsData.labels,
+      datasets: [
+        {
+          label: 'Pts de Erro na Partida',
+          data: chartsData.error_scores,
+          borderColor: '#f87171',
+          backgroundColor: 'rgba(248, 113, 113, 0.15)',
+          tension: 0.25,
+          fill: true,
+        },
+        {
+          label: 'Média Móvel (4 jogos)',
+          data: chartsData.moving_avg_errors,
+          borderColor: '#34d399',
+          borderDash: [6, 4],
+          pointRadius: 2,
+          tension: 0.3,
+        }
+      ]
+    },
+    options: {
+      plugins: { legend: { labels: { color: '#cbd5e1' } } },
+      scales: {
+        x: { ticks: { color: tickColor, maxRotation: 40 }, grid: { color: gridColor } },
+        y: { beginAtZero: true, ticks: { color: tickColor }, grid: { color: gridColor } }
+      }
+    }
+  });
+
+  // 2. Intensidades Empilhadas
+  new Chart(document.getElementById('severityStackedChart'), {
+    type: 'bar',
+    data: {
+      labels: chartsData.labels,
+      datasets: [
+        { label: 'Crítico', data: chartsData.criticos, backgroundColor: '#dc2626' },
+        { label: 'Grave', data: chartsData.graves, backgroundColor: '#f97316' },
+        { label: 'Moderado', data: chartsData.moderados, backgroundColor: '#facc15' },
+        { label: 'Leve', data: chartsData.leves, backgroundColor: '#64748b' }
+      ]
+    },
+    options: {
+      plugins: { legend: { labels: { color: '#cbd5e1' } } },
+      scales: {
+        x: { stacked: true, ticks: { color: tickColor, maxRotation: 40 }, grid: { color: gridColor } },
+        y: { stacked: true, beginAtZero: true, ticks: { color: tickColor, stepSize: 1 }, grid: { color: gridColor } }
+      }
+    }
+  });
+
+  // 3. Farm & Economia
+  new Chart(document.getElementById('farmChart'), {
+    type: 'line',
+    data: {
+      labels: chartsData.labels,
+      datasets: [
+        { label: 'LH @ 10 min', data: chartsData.lh10, borderColor: '#38bdf8', tension: 0.25 },
+        { label: 'LH @ 20 min', data: chartsData.lh20, borderColor: '#a78bfa', tension: 0.25 },
+        { label: 'GPM (÷4)', data: chartsData.gpm.map(v => Math.round(v / 4)), borderColor: '#34d399', borderDash: [4, 4], tension: 0.25 }
+      ]
+    },
+    options: {
+      plugins: { legend: { labels: { color: '#cbd5e1' } } },
+      scales: {
+        x: { ticks: { color: tickColor, maxRotation: 40 }, grid: { color: gridColor } },
+        y: { beginAtZero: true, ticks: { color: tickColor }, grid: { color: gridColor } }
+      }
+    }
+  });
+
+  // 4. Barras Horizontais de Frequência
+  new Chart(document.getElementById('freqBarChart'), {
+    type: 'bar',
+    data: {
+      labels: rankedErrors.map(e => e.titulo.length > 34 ? e.titulo.slice(0, 33) + '…' : e.titulo),
+      datasets: [{
+        label: '% das Partidas',
+        data: rankedErrors.map(e => e.frequency_pct),
+        backgroundColor: rankedErrors.map(e => e.freq_band === 'ALTA' ? '#ef4444' : (e.freq_band === 'MÉDIA' ? '#f59e0b' : '#38bdf8'))
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true, max: 100, ticks: { color: tickColor }, grid: { color: gridColor } },
+        y: { ticks: { color: '#e2e8f0', font: { size: 11 } }, grid: { display: false } }
+      }
+    }
+  });
+
+  // 5. Mapa de Calor Acumulado (Canvas sobre /static/minimap.jpg)
+  const HM_DATA = {{ evo.heatmap | tojson }};
+  const hmCanvas = document.getElementById('evoHeatmapCanvas');
+  const hmCtx = hmCanvas ? hmCanvas.getContext('2d') : null;
+  const hmBg = new Image();
+  hmBg.src = '/static/minimap.jpg';
+  let hmLayer = 'deaths';
+  hmBg.onload = () => drawHeatmap();
+
+  function drawHeatmap() {
+    if (!hmCtx) return;
+    const W = hmCanvas.width, H = hmCanvas.height;
+    hmCtx.clearRect(0, 0, W, H);
+    if (hmBg.complete && hmBg.naturalWidth > 0) {
+      hmCtx.drawImage(hmBg, 0, 0, W, H);
+      hmCtx.fillStyle = 'rgba(8, 12, 20, 0.35)';
+      hmCtx.fillRect(0, 0, W, H);
+    } else {
+      hmCtx.fillStyle = '#0f172a';
+      hmCtx.fillRect(0, 0, W, H);
+    }
+    const pts = HM_DATA[hmLayer] || [];
+    const colors = {
+      deaths: ['rgba(239, 68, 68, 0.55)', 'rgba(249, 115, 22, 0.22)', '#ef4444'],
+      ally_obs: ['rgba(250, 204, 21, 0.45)', 'rgba(52, 211, 153, 0.16)', '#facc15'],
+      dewarded_obs: ['rgba(251, 146, 60, 0.55)', 'rgba(239, 68, 68, 0.20)', '#fb923c'],
+    }[hmLayer];
+
+    for (const [nx, ny] of pts) {
+      const x = (nx / 1000) * W;
+      const y = (ny / 1000) * H;
+      const grad = hmCtx.createRadialGradient(x, y, 2, x, y, 28);
+      grad.addColorStop(0, colors[0]);
+      grad.addColorStop(0.5, colors[1]);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      hmCtx.fillStyle = grad;
+      hmCtx.beginPath();
+      hmCtx.arc(x, y, 28, 0, Math.PI * 2);
+      hmCtx.fill();
+    }
+    for (const [nx, ny] of pts) {
+      const x = (nx / 1000) * W;
+      const y = (ny / 1000) * H;
+      hmCtx.fillStyle = colors[2];
+      hmCtx.beginPath();
+      hmCtx.arc(x, y, 3, 0, Math.PI * 2);
+      hmCtx.fill();
+    }
+  }
+
+  window.setHeatmapLayer = (layer) => {
+    hmLayer = layer;
+    const hints = {
+      deaths: 'Zonas mais quentes em vermelho mostram exatamente onde você mais morre ao longo das partidas.',
+      ally_obs: 'Locais onde seu time mais posiciona Observer Wards ao longo das partidas.',
+      dewarded_obs: 'Pontos óbvios onde suas Observer Wards foram mais derrubadas (dewarded) pelos inimigos.',
+    };
+    document.getElementById('hmHint').textContent = hints[layer];
+    document.querySelectorAll('.hm-btn').forEach(b => {
+      const on = b.dataset.hm === layer;
+      const activeBg = layer === 'deaths' ? 'bg-red-600' : (layer === 'ally_obs' ? 'bg-amber-600' : 'bg-orange-600');
+      b.className = `hm-btn px-2 py-1 rounded font-semibold cursor-pointer ${on ? activeBg + ' text-white' : 'bg-slate-800 text-slate-300'}`;
+    });
+    drawHeatmap();
+  };
+  drawHeatmap();
+</script>
+{% endif %}
+{% endblock %}

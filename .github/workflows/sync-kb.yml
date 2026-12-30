@@ -1,0 +1,40 @@
+name: Sync Upstream Dota 2 Knowledge Base
+
+on:
+  schedule:
+    # Sincroniza automaticamente toda segunda-feira às 09:00 UTC com os repositórios upstream
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-kb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install minimal sync dependencies
+        run: pip install requests pyyaml
+
+      - name: Sync datasets & playbooks from upstream
+        run: python -c "from dota_assistant.kb_sync import sync_kb_from_forks_and_upstream; print(sync_kb_from_forks_and_upstream(sync_github_forks=False))"
+
+      - name: Commit updated KB files if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/kb/
+          if git diff --staged --quiet; then
+            echo "Nenhuma atualização nos datasets upstream."
+          else
+            git commit -m "chore(kb): auto-sync upstream Dota 2 datasets and playbooks"
+            git push
+          fi

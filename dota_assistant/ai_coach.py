@@ -58,6 +58,10 @@ class OllamaCoach:
             else None
         )
 
+        slim_plays = [
+            {k: v for k, v in pl.items() if k not in ("x", "y", "severity_weight")}
+            for pl in (telemetry.get("detected_plays") or [])
+        ]
         compact_payload = {
             "partida": {
                 "match_id": telemetry["match_id"],
@@ -87,7 +91,7 @@ class OllamaCoach:
             "auditoria_itens_ativos": telemetry.get("active_items_audit") or [],
             "raio_x_mortes": da_compact,
             "viradas_win_prob": wp_compact,
-            "lances_detectados": telemetry["detected_plays"],
+            "lances_detectados": slim_plays,
             "graus_intensidade_meus": telemetry.get("severity_counts"),
             "veredito_time": telemetry.get("team_verdict"),
             "resumo_time": [
@@ -114,7 +118,7 @@ class OllamaCoach:
             ],
         }
 
-        role_guide = get_role_playbook_excerpt(int(telemetry.get("position") or 1))
+        role_guide = get_role_playbook_excerpt(int(telemetry.get("position") or 1))[:950]
         system_prompt = (
             f"ESTILO DE VOZ / PERSONA DO COACH ({p_info['label']}): {p_info['tone']}\n\n"
             "Você é um coach de Dota 2 de alto nível, baseado em evidências reais do replay, direto, prático e objetivo em Português do Brasil.\n"
@@ -161,8 +165,8 @@ class OllamaCoach:
         )
 
         user_prompt = (
-            "Analise a partida abaixo e retorne apenas o JSON do relatório:\n\n"
-            + json.dumps(compact_payload, ensure_ascii=False, indent=2)
+            "Analise a partida abaixo e retorne apenas o JSON do relatório:\n"
+            + json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
         )
 
         try:

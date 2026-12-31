@@ -907,6 +907,8 @@ def analyze_match_telemetry(
         _count_deaths_in_window,
         is_radiant,
         heroes_map,
+        match.get("map_frames") or [],
+        all_players,
     )
     for dp in death_audit_plays:
         if dp.get("rule_id"):

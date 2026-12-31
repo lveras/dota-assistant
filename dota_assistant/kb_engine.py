@@ -1016,6 +1016,8 @@ def analyze_death_audit(
     all_deaths_count_fn,
     is_radiant: bool,
     heroes_map: Dict[int, Dict[str, Any]],
+    map_frames: Optional[List[Dict[str, Any]]] = None,
+    all_players: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     my_dcs = [dc for dc in death_contexts if int(dc.get("slot", -1)) == player_slot]
     plays: List[Dict[str, Any]] = []
@@ -1101,7 +1103,45 @@ def analyze_death_audit(
         "chain_stunned": 0,
         "traded_objective": 0,
         "before_spike": 0,
+        "heavy_gank": 0,
     }
+
+    enemy_idxs = [
+        i for i, pl in enumerate(all_players or [])
+        if (int(pl.get("player_slot", 0)) < 128) != is_radiant
+    ]
+
+    def _count_enemies_near_death(t_sec: int, dx: Any, dy: Any) -> int:
+        if not map_frames or not enemy_idxs or dx is None or dy is None:
+            return 0
+        try:
+            fx, fy = float(dx), float(dy)
+        except (TypeError, ValueError):
+            return 0
+        if fx == 0.0 and fy == 0.0:
+            return 0
+        window_frames = [
+            f for f in map_frames
+            if t_sec - 4 <= int(f.get("t", -999)) <= t_sec
+        ]
+        if not window_frames:
+            before = [f for f in map_frames if int(f.get("t", -999)) <= t_sec]
+            if not before:
+                return 0
+            window_frames = [before[-1]]
+        max_enemies = 0
+        for f in window_frames:
+            pts = f.get("p") or []
+            cnt = 0
+            for ei in enemy_idxs:
+                if ei >= len(pts) or len(pts[ei]) < 3 or pts[ei][2] == 0:
+                    continue
+                ex, ey = float(pts[ei][0]), float(pts[ei][1])
+                if math.hypot(ex - fx, ey - fy) <= 135.0:
+                    cnt += 1
+            if cnt > max_enemies:
+                max_enemies = cnt
+        return max_enemies
 
     isolated_alerts = 0
     pocket_alerts = 0
@@ -1142,6 +1182,10 @@ def analyze_death_audit(
                     break
 
         is_chain_stun = unblocked < 0.7 and cont_blk >= 1.5
+        enemies_near = _count_enemies_near_death(t, dc.get("x"), dc.get("y"))
+        heavy_gank = (enemies_near >= 4 and t <= 900) or (
+            enemies_near >= 3 and t <= 600 and enemies_near > allies_near + 1
+        )
         tags: List[str] = []
 
         # Checa morte na véspera de nível 6 / 12 / 18 (DEATH_ANALYSIS.md Q2)
@@ -1157,7 +1201,7 @@ def analyze_death_audit(
         if near_lvl:
             stats["before_spike"] += 1
             tags.append(f"Faltava {near_lvl[1]} XP p/ Lv {near_lvl[0]}")
-            if spike_death_alerts < 1 and not traded_obj:
+            if spike_death_alerts < 1 and not traded_obj and not heavy_gank and not smoked:
                 spike_death_alerts += 1
                 plays.append(
                     {
@@ -1217,6 +1261,9 @@ def analyze_death_audit(
         if traded_obj:
             stats["traded_objective"] += 1
             tags.append("Troca por objetivo")
+        if heavy_gank:
+            stats["heavy_gank"] += 1
+            tags.append(f"Gank pesado ({enemies_near} inimigos)")
         if smoked:
             stats["smoke_gank"] += 1
             tags.append("Gank de Smoke (perdoável)")
@@ -1247,6 +1294,8 @@ def analyze_death_audit(
                 "x": dc.get("x"),
                 "y": dc.get("y"),
                 "allies_nearby": allies_near,
+                "enemies_nearby": enemies_near,
+                "heavy_gank": heavy_gank,
                 "in_ally_obs": in_ally,
                 "in_enemy_obs": in_enemy,
                 "smoke_gank": smoked,

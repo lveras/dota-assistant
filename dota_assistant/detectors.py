@@ -8,6 +8,7 @@ from .kb_engine import (
     analyze_stun_stacking,
     analyze_teamfight_highlights,
     audit_active_items,
+    compute_lane_pressure,
     compute_win_prob_and_key_moments,
     detect_macro_decisions,
     evaluate_item_timings,
@@ -248,19 +249,25 @@ def _classify_play_severity(
         return play
 
     # Para ERROS: verifica se algum objetivo aliado caiu nos próximos 90 segundos!
+    # Regras de resumo/checkpoint (10:00, 20:00, P1-002, P1-003, etc.) NÃO causam queda de torre!
+    SUMMARY_CHECKPOINT_RULES = {
+        "P1-002", "P1-003", "P1-004", "P1-014", "M-003", "M-005",
+        "I-001", "I-002", "P2-001", "P2-002", "P3-001", "P3-002", "PS-001", "PS-002",
+    }
     ally_prefix = "goodguys_" if is_radiant else "badguys_"
     lost_building: Optional[Tuple[str, int]] = None
     lost_roshan = False
-    for obj in objectives:
-        ot = int(obj.get("time", 0))
-        if t <= ot <= t + 90:
-            if obj.get("type") == "building_kill" and ally_prefix in str(obj.get("key", "")):
-                lbl = _building_label(str(obj.get("key", "")))
-                # Prioriza Ancient/Barracks/T3
-                if lost_building is None or any(x in lbl for x in ("Ancient", "Barracks", "T4", "T3")):
-                    lost_building = (lbl, ot)
-            elif obj.get("type") == "CHAT_MESSAGE_ROSHAN_KILL":
-                lost_roshan = True
+    if rule_id not in SUMMARY_CHECKPOINT_RULES:
+        for obj in objectives:
+            ot = int(obj.get("time", 0))
+            if t <= ot <= t + 90:
+                if obj.get("type") == "building_kill" and ally_prefix in str(obj.get("key", "")):
+                    lbl = _building_label(str(obj.get("key", "")))
+                    # Prioriza Ancient/Barracks/T3
+                    if lost_building is None or any(x in lbl for x in ("Ancient", "Barracks", "T4", "T3")):
+                        lost_building = (lbl, ot)
+                elif obj.get("type") == "CHAT_MESSAGE_ROSHAN_KILL":
+                    lost_roshan = True
 
     # Regras de intensidade por consequência real
     if lost_building and any(x in lost_building[0] for x in ("Ancient", "Barracks", "T4")):
@@ -599,9 +606,16 @@ def analyze_match_telemetry(
         if rid not in triggered_rule_ids:
             triggered_rule_ids.append(rid)
 
-    # 1. Mortes precoces na lane (0–10 min)
+    # Pressão real sofrida na lane (1:00–10:00 via map_frames) para não punir injustamente trilanes/ganks constantes
+    lane_pressure = compute_lane_pressure(
+        match.get("map_frames") or [], p_idx, is_radiant, all_players, heroes_map
+    )
+    lp_level = lane_pressure.get("pressure_level", "NORMAL")
+
+    # 1. Mortes precoces na lane (0–10 min) — sob pressão EXTREMA exige 3+ mortes para punir
     early_deaths = [d for d in deaths_events if d["time"] <= 600]
-    if len(early_deaths) >= 2 and position in (1, 2):
+    min_early_deaths = 3 if lp_level == "EXTREMA" else 2
+    if len(early_deaths) >= min_early_deaths and position in (1, 2):
         add_rule("P1-001")
         for d in early_deaths[:2]:
             detected_plays.append(
@@ -620,24 +634,48 @@ def analyze_match_telemetry(
                 }
             )
 
-    # 2. Eficiência de LH@10 (Pos 1)
-    if position == 1 and lh_10 is not None and lh_10 < 45:
-        add_rule("P1-002")
-        detected_plays.append(
-            {
-                "time": 600,
-                "time_str": "10:00",
-                "verdict": "erro",
-                "impact": "pesou",
-                "phase": "0 a 10 min",
-                "rule_id": "P1-002",
-                "headline": f"Farm abaixo da meta aos 10 min ({lh_10} LH)",
-                "facts": (
-                    f"Aos 10:00 você tinha {lh_10} Last Hits e {gold_10} de ouro "
-                    f"(meta Pos 1: 55+ LH / 3.700+ ouro)."
-                ),
-            }
-        )
+    # 2. Eficiência de LH@10 (Pos 1) — ajustada pela pressão/ganks reais sofridos na lane!
+    if position == 1 and lh_10 is not None:
+        lh10_min_target = 32 if lp_level == "EXTREMA" else (38 if lp_level == "ALTA" else 45)
+        if lp_level == "EXTREMA" and lh_10 >= lh10_min_target:
+            campers_txt = ", ".join(f"{c['hero']} ({c['seconds']}s)" for c in lane_pressure.get("top_campers", []))
+            detected_plays.append(
+                {
+                    "time": 600,
+                    "time_str": "10:00",
+                    "verdict": "acerto",
+                    "impact": "pesou",
+                    "phase": "0 a 10 min",
+                    "rule_id": "",
+                    "headline": f"Segurou o farm sob pressão extrema na lane ({lh_10} LH aos 10 min)",
+                    "facts": (
+                        f"Mesmo com pressão EXTREMA na lane ({lane_pressure['sec_3plus']}s com 3+ inimigos · "
+                        f"{lane_pressure['gank_waves']} onda(s) de gank"
+                        + (f" · {campers_txt}" if campers_txt else "")
+                        + f"), você conseguiu manter {lh_10} LH e {gold_10} de ouro aos 10:00."
+                    ),
+                }
+            )
+        elif lh_10 < lh10_min_target:
+            add_rule("P1-002")
+            press_note = (
+                f" (meta ajustada de 45→{lh10_min_target} LH por pressão {lp_level}: "
+                f"{lane_pressure['sec_3plus']}s com 3+ inimigos / {lane_pressure['gank_waves']} ganks)"
+                if lp_level != "NORMAL"
+                else " (meta Pos 1: 55+ LH / 3.700+ ouro)"
+            )
+            detected_plays.append(
+                {
+                    "time": 600,
+                    "time_str": "10:00",
+                    "verdict": "erro",
+                    "impact": "pesou",
+                    "phase": "0 a 10 min",
+                    "rule_id": "P1-002",
+                    "headline": f"Farm abaixo da meta aos 10 min ({lh_10} LH)",
+                    "facts": f"Aos 10:00 você tinha {lh_10} Last Hits e {gold_10} de ouro{press_note}.",
+                }
+            )
 
     # 3. Queda da T1 da safelane + ritmo de farm 10–20 min (Dead Lane)
     if position == 1 and ally_safelane_t1_fall is not None and lh_10 is not None and lh_20 is not None:
@@ -1613,6 +1651,7 @@ def analyze_match_telemetry(
         "item_timing_benchmarks": item_timing_benchmarks,
         "hero_timing_curve": hero_timing_curve,
         "lane_matchup": lane_matchup,
+        "lane_pressure": lane_pressure,
         "counter_items": counter_items,
         "active_items_audit": active_items_audit,
         "death_audit": death_audit,

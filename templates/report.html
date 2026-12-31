@@ -62,6 +62,11 @@
       {{ t.lane_matchup.lane_label }}: {{ t.lane_matchup.verdict }} ({{ "%+d"|format(t.lane_matchup.gold_diff_10) }}g vs {{ t.lane_matchup.primary_opponent }} aos 10m)
     </span>
     {% endif %}
+    {% if t.lane_pressure and t.lane_pressure.pressure_level in ('ALTA', 'EXTREMA') %}
+    <span class="px-2.5 py-1 rounded-full font-semibold border {% if t.lane_pressure.pressure_level == 'EXTREMA' %}bg-purple-600/25 text-purple-200 border-purple-400/50{% else %}bg-amber-500/20 text-amber-200 border-amber-400/40{% endif %}">
+      Pressão {{ t.lane_pressure.pressure_level }} na lane ({{ t.lane_pressure.sec_3plus }}s c/ 3+ inimigos · {{ t.lane_pressure.gank_waves }} ganks)
+    </span>
+    {% endif %}
     {% if t.camps_stacked or t.runes_picked %}
     <span class="px-2.5 py-1 rounded-full bg-slate-800 text-sky-300 font-semibold">{{ t.camps_stacked or 0 }} Stack(s) · {{ t.runes_picked or 0 }} Runa(s)</span>
     {% endif %}

@@ -1606,3 +1606,99 @@ def verify_and_repair_ai_report(parsed: Dict[str, Any], telemetry: Dict[str, Any
     valid_lances.sort(key=lambda x: int(x.get("time") or 0))
     parsed["lances"] = valid_lances
     return parsed
+
+
+# =============================================================================
+# 10. LANE PRESSURE & GANK DETECTOR (1:00–10:00 via map_frames)
+# =============================================================================
+
+def compute_lane_pressure(
+    map_frames: List[Dict[str, Any]],
+    p_idx: Optional[int],
+    is_radiant: bool,
+    all_players: List[Dict[str, Any]],
+    heroes_map: Dict[int, Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Mede pressão real sofrida na lane (1:00–10:00) a partir das posições 2D:
+    - sec_3plus: segundos com 3+ inimigos vivos a <= 2.200 unidades (135 norm)
+    - sec_outnumbered: segundos em desvantagem numérica real (inimigos > aliados + você)
+    - gank_waves: ondas distintas de 3+ inimigos separadas por >= 25s
+    - top_campers: inimigos que mais acamparam a lane
+    """
+    frames = [f for f in map_frames if 60 <= int(f.get("t", -1)) <= 600]
+    if not frames or p_idx is None or p_idx >= len(all_players):
+        return {
+            "available": False,
+            "pressure_level": "NORMAL",
+            "sec_3plus": 0,
+            "sec_outnumbered": 0,
+            "gank_waves": 0,
+            "top_campers": [],
+        }
+
+    enemy_idxs = [i for i, pl in enumerate(all_players) if (int(pl.get("player_slot", 0)) < 128) != is_radiant]
+    ally_idxs = [i for i, pl in enumerate(all_players) if i != p_idx and (int(pl.get("player_slot", 0)) < 128) == is_radiant]
+
+    sec_3plus = 0
+    sec_outnumbered = 0
+    last_wave_t = -999
+    gank_waves = 0
+    camper_secs: Dict[str, int] = {}
+
+    for f in frames:
+        pts = f.get("p") or []
+        if p_idx >= len(pts) or len(pts[p_idx]) < 3 or pts[p_idx][2] == 0:
+            continue
+        mx, my = int(pts[p_idx][0]), int(pts[p_idx][1])
+        if mx == 0 and my == 0:
+            continue
+
+        near_e = 0
+        for ei in enemy_idxs:
+            if ei >= len(pts) or len(pts[ei]) < 3 or pts[ei][2] == 0:
+                continue
+            ex, ey = int(pts[ei][0]), int(pts[ei][1])
+            if math.hypot(ex - mx, ey - my) <= 135.0:
+                near_e += 1
+                eh = heroes_map.get(int(all_players[ei].get("hero_id", 0)), {}).get("localized_name", "?")
+                camper_secs[eh] = camper_secs.get(eh, 0) + 2
+
+        near_a = 0
+        for ai in ally_idxs:
+            if ai >= len(pts) or len(pts[ai]) < 3 or pts[ai][2] == 0:
+                continue
+            ax, ay = int(pts[ai][0]), int(pts[ai][1])
+            if math.hypot(ax - mx, ay - my) <= 135.0:
+                near_a += 1
+
+        t = int(f.get("t", 0))
+        if near_e >= 3:
+            sec_3plus += 2
+            if t - last_wave_t >= 25:
+                gank_waves += 1
+                last_wave_t = t
+        if near_e > (near_a + 1):
+            sec_outnumbered += 2
+
+    if sec_3plus >= 45 or gank_waves >= 3 or sec_outnumbered >= 120:
+        level = "EXTREMA"
+    elif sec_3plus >= 20 or gank_waves >= 2 or sec_outnumbered >= 65:
+        level = "ALTA"
+    else:
+        level = "NORMAL"
+
+    top_campers = [
+        {"hero": h, "seconds": s}
+        for h, s in sorted(camper_secs.items(), key=lambda kv: -kv[1])[:3]
+        if s >= 60
+    ]
+
+    return {
+        "available": True,
+        "pressure_level": level,
+        "sec_3plus": sec_3plus,
+        "sec_outnumbered": sec_outnumbered,
+        "gank_waves": gank_waves,
+        "top_campers": top_campers,
+    }

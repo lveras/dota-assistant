@@ -48,6 +48,11 @@
     <span class="px-2.5 py-1 rounded-full bg-slate-700/70 text-slate-300 font-semibold">{{ t.severity_counts.get('LEVE', 0) }} Leve(s)</span>
     {% endif %}
     <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">{{ total_acertos }} Acerto(s)</span>
+    {% if t.team_verdict and t.team_verdict.my_impact_pct is defined %}
+    <span class="px-2.5 py-1 rounded-full font-bold border {% if t.won %}bg-sky-500/20 text-sky-200 border-sky-400/50{% else %}bg-red-500/20 text-red-200 border-red-400/50{% endif %}">
+      {% if t.won %}Seu peso na vitória: {{ t.team_verdict.my_impact_pct }}%{% else %}Sua parcela de culpa: {{ t.team_verdict.my_impact_pct }}%{% endif %} (#{{ t.team_verdict.my_rank }} do time)
+    </span>
+    {% endif %}
     <span class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-semibold">Fase crítica: {{ t.worst_phase }}</span>
     {% if t.lane_matchup and t.lane_matchup.available %}
     <span class="px-2.5 py-1 rounded-full font-semibold border
@@ -893,25 +898,65 @@
   {% if t.team_verdict %}
   <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
     <div class="card rounded-xl p-4 border-l-4 border-l-red-500">
-      <div class="text-xs uppercase font-bold text-red-400">Pior da Partida no Time</div>
+      <div class="text-xs uppercase font-bold text-red-400">{{ "Maior Peso na Derrota" if not t.won else "Menor Impacto / Mais Oscilou" }}</div>
       <div class="mt-1 flex items-center gap-2">
         <span class="text-lg font-bold text-white">{{ t.team_verdict.worst_hero }}</span>
         <span class="px-2 py-0.5 rounded bg-slate-800 text-xs text-slate-300">Pos {{ t.team_verdict.worst_pos }}</span>
+        {% if t.team_verdict.worst_impact_pct is defined %}
+        <span class="px-2 py-0.5 rounded bg-red-600/30 text-red-200 text-xs font-mono font-bold">{{ t.team_verdict.worst_impact_pct }}%</span>
+        {% endif %}
         {% if t.team_verdict.worst_is_me %}<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs font-bold">VOCÊ</span>{% endif %}
       </div>
       <p class="text-xs text-slate-300 mt-2 leading-relaxed">{{ t.team_verdict.worst_reason }}</p>
     </div>
     <div class="card rounded-xl p-4 border-l-4 border-l-emerald-400">
-      <div class="text-xs uppercase font-bold text-emerald-400">Melhor do Time (MVP)</div>
+      <div class="text-xs uppercase font-bold text-emerald-400">{{ "Motor da Vitória (MVP)" if t.won else "Quem Mais Tentou Segurar (MVP)" }}</div>
       <div class="mt-1 flex items-center gap-2">
         <span class="text-lg font-bold text-white">{{ t.team_verdict.best_hero }}</span>
         <span class="px-2 py-0.5 rounded bg-slate-800 text-xs text-slate-300">Pos {{ t.team_verdict.best_pos }}</span>
+        {% if t.team_verdict.best_impact_pct is defined %}
+        <span class="px-2 py-0.5 rounded bg-emerald-600/30 text-emerald-200 text-xs font-mono font-bold">{{ t.team_verdict.best_impact_pct }}%</span>
+        {% endif %}
         {% if t.team_verdict.best_is_me %}<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">VOCÊ</span>{% endif %}
       </div>
-      <p class="text-xs text-slate-300 mt-2">KDA {{ t.team_verdict.best_kda }} · Maior impacto positivo e menor peso de erros no time.</p>
+      <p class="text-xs text-slate-300 mt-2">KDA {{ t.team_verdict.best_kda }} · Maior entrega real para a função e menor peso de erros no time.</p>
     </div>
   </div>
   {% endif %}
+
+  <!-- Barra Visual 100%: Importância na Vitória vs Parcela de Culpa na Derrota -->
+  <div class="card rounded-xl p-4 mb-4">
+    <div class="flex items-center justify-between mb-2">
+      <div class="text-xs uppercase font-bold {% if t.won %}text-emerald-400{% else %}text-red-400{% endif %}">
+        {% if t.won %}Distribuição Real de Importância na Vitória (100%){% else %}Distribuição Real de Culpa na Derrota (100%){% endif %}
+      </div>
+      <div class="text-[11px] text-slate-400">Avaliação direta por função, erros, dano, objetivos e visão</div>
+    </div>
+    <div class="w-full h-7 rounded-lg overflow-hidden flex border border-slate-800 mb-3">
+      {% set win_colors = ['bg-emerald-500', 'bg-sky-500', 'bg-indigo-500', 'bg-teal-600', 'bg-slate-600'] %}
+      {% set loss_colors = ['bg-slate-600', 'bg-amber-600', 'bg-orange-500', 'bg-red-500', 'bg-red-700'] %}
+      {% for m in t.team_analysis %}
+      {% if m.impact_pct is defined %}
+      <div style="width: {{ m.impact_pct }}%" title="{{ m.hero_name }}: {{ m.impact_pct }}%" class="{{ win_colors[loop.index0 % 5] if t.won else loss_colors[loop.index0 % 5] }} flex items-center justify-center text-[10px] font-bold text-white truncate px-1 border-r border-slate-950/60">
+        {% if m.impact_pct >= 11 %}{{ m.hero_name.split()[0] }} {{ m.impact_pct }}%{% else %}{{ m.impact_pct }}%{% endif %}
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-2 text-[11px]">
+      {% for m in t.team_analysis %}
+      <div class="p-2 rounded-lg bg-slate-900/75 border {% if m.is_me %}border-indigo-500/60{% else %}border-slate-800{% endif %}">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-bold text-white truncate">{{ m.hero_name }}</span>
+          <span class="font-mono font-bold {% if t.won %}text-emerald-300{% else %}text-red-300{% endif %}">{{ m.impact_pct if m.impact_pct is defined else '—' }}%</span>
+        </div>
+        {% if m.impact_reason %}
+        <div class="text-slate-400 mt-1 leading-snug">{{ m.impact_reason }}</div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
 
   <!-- Tabela comparativa de intensidade dos 5 jogadores -->
   <div class="card rounded-xl p-4 mb-4 overflow-x-auto">
@@ -921,6 +966,7 @@
           <th class="py-2">#</th>
           <th class="py-2">Jogador / Herói</th>
           <th class="py-2">Pos</th>
+          <th class="py-2">{{ "Peso Vitória" if t.won else "Culpa Derrota" }}</th>
           <th class="py-2">KDA</th>
           <th class="py-2">GPM</th>
           <th class="py-2 text-center text-red-400">Crítico</th>
@@ -941,6 +987,9 @@
             {% if m.rank == 5 %}<span class="ml-1 px-1.5 py-0.5 rounded bg-red-500/25 text-red-200 text-[10px]">PIOR</span>{% endif %}
           </td>
           <td class="py-2.5 text-slate-300">Pos {{ m.position }}</td>
+          <td class="py-2.5 font-mono font-bold {% if t.won %}{% if (m.impact_pct or 0) >= 24 %}text-emerald-300{% elif (m.impact_pct or 0) <= 13 %}text-amber-300{% else %}text-sky-300{% endif %}{% else %}{% if (m.impact_pct or 0) >= 25 %}text-red-400{% elif (m.impact_pct or 0) >= 18 %}text-orange-300{% else %}text-slate-300{% endif %}{% endif %}">
+            {{ m.impact_pct if m.impact_pct is defined else '—' }}%
+          </td>
           <td class="py-2.5 font-mono text-slate-200">{{ m.kda }}</td>
           <td class="py-2.5 font-mono text-slate-300">{{ m.gpm }}</td>
           <td class="py-2.5 text-center font-bold {% if m.severity_counts['CRÍTICO'] > 0 %}text-red-300{% else %}text-slate-600{% endif %}">{{ m.severity_counts['CRÍTICO'] }}</td>

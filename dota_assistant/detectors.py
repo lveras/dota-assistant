@@ -1426,11 +1426,109 @@ def analyze_match_telemetry(
         for idx, member in enumerate(team_analysis, start=1):
             member["rank"] = idx
 
+        # ---------------------------------------------------------------------
+        # CÁLCULO REALISTA (100% SEM PASSAR A MÃO NA CABEÇA):
+        # - Se DERROTA: Parcela de Culpa na Derrota (%) — soma exata = 100.0%
+        # - Se VITÓRIA: Importância / Peso na Vitória (%) — soma exata = 100.0%
+        # ---------------------------------------------------------------------
+        team_kills_total = max(1, sum(m["kills"] for m in team_analysis))
+        team_hd_total = max(1, sum(m["hero_damage"] for m in team_analysis))
+        team_td_total = max(1, sum(m["tower_damage"] for m in team_analysis))
+
+        raw_shares: List[float] = []
+        for m in team_analysis:
+            kp = (m["kills"] + m["assists"]) / team_kills_total
+            hd_s = m["hero_damage"] / team_hd_total
+            td_s = m["tower_damage"] / team_td_total
+            kda_r = (m["kills"] + 0.7 * m["assists"]) / max(1, m["deaths"])
+            pos = m["position"]
+
+            if not won:
+                # PARCELA DE CULPA NA DERROTA
+                blame = (m["error_score"] * 1.45) + (max(0, m["deaths"] - 4) * 3.0)
+                if m["deaths"] >= 12:
+                    blame += (m["deaths"] - 11) * 2.5
+                # Cobrança realista por função
+                if pos <= 3:
+                    if hd_s < 0.16:
+                        blame += (0.16 - hd_s) * 85.0
+                    if duration >= 1800 and pos in (1, 3) and m["tower_damage"] < 1200:
+                        blame += 7.0
+                    if pos in (1, 2) and m["gpm"] < 440:
+                        blame += (440 - m["gpm"]) * 0.05
+                    elif pos == 3 and m["gpm"] < 380:
+                        blame += (380 - m["gpm"]) * 0.05
+                else:
+                    if duration >= 1800 and m["obs_placed"] < 5:
+                        blame += (5 - m["obs_placed"]) * 2.5
+                    if kp < 0.40:
+                        blame += (0.40 - kp) * 35.0
+                # Desconto proporcional para quem realmente tentou segurar o jogo
+                mitigation = (hd_s * 16.0) + (td_s * 14.0) + min(12.0, m["positive_score"] * 0.45)
+                if pos in (4, 5):
+                    mitigation += min(6.0, m["obs_placed"] * 0.5)
+                raw_shares.append(max(3.0, blame - mitigation))
+            else:
+                # IMPORTÂNCIA / PESO NA VITÓRIA
+                carry = (hd_s * 34.0) + (td_s * 24.0) + (kp * 22.0) + min(18.0, kda_r * 2.4) + min(18.0, m["positive_score"] * 0.75)
+                if pos in (4, 5):
+                    carry += min(12.0, m["obs_placed"] * 0.9) + (kp * 10.0)
+                # Sem passar pano na vitória: erros graves e excesso de mortes reduzem o peso real na vitória
+                penalty = (m["error_score"] * 0.42) + (max(0, m["deaths"] - 5) * 1.4)
+                raw_shares.append(max(4.0, carry - penalty))
+
+        total_raw = sum(raw_shares) or 1.0
+        pcts = [round(100.0 * s / total_raw, 1) for s in raw_shares]
+        # Ajusta resíduo de arredondamento para somar exatamente 100.0%
+        diff_pct = round(100.0 - sum(pcts), 1)
+        if pcts and abs(diff_pct) > 0:
+            max_i = max(range(len(pcts)), key=lambda i: pcts[i])
+            pcts[max_i] = round(pcts[max_i] + diff_pct, 1)
+
+        for m, pct in zip(team_analysis, pcts):
+            hd_pct = int(round(100.0 * m["hero_damage"] / team_hd_total))
+            td_pct = int(round(100.0 * m["tower_damage"] / team_td_total))
+            kp_pct = int(round(100.0 * (m["kills"] + m["assists"]) / team_kills_total))
+            m["impact_pct"] = pct
+            m["impact_mode"] = "vitória" if won else "derrota"
+            if not won:
+                parts = []
+                if m["severity_counts"]["CRÍTICO"] > 0:
+                    parts.append(f"{m['severity_counts']['CRÍTICO']} erro(s) crítico(s)")
+                if m["error_score"] >= 35:
+                    parts.append(f"{m['error_score']} pts de erro")
+                if m["deaths"] >= 10:
+                    parts.append(f"{m['deaths']} mortes")
+                if m["position"] <= 3 and hd_pct < 16:
+                    parts.append(f"só {hd_pct}% do dano do time como Pos {m['position']}")
+                if not parts:
+                    parts.append(f"KDA {m['kda']}, {m['error_score']} pts de erro")
+                if td_pct >= 45:
+                    parts.append(f"mas segurou pressão ({td_pct}% do dano em torres)")
+                elif hd_pct >= 32:
+                    parts.append(f"apesar de liderar o dano ({hd_pct}% do time)")
+                m["impact_reason"] = "; ".join(parts).capitalize() + "."
+            else:
+                parts = [f"{kp_pct}% participação em abates", f"{hd_pct}% do dano em heróis"]
+                if td_pct >= 25:
+                    parts.append(f"{td_pct}% do dano em torres")
+                if m["position"] in (4, 5) and m["obs_placed"] >= 6:
+                    parts.append(f"{m['obs_placed']} Observers")
+                if m["error_score"] >= 35 or m["deaths"] >= 9:
+                    parts.append(f"porém oscilou ({m['deaths']} mortes · {m['error_score']} pts erro)")
+                m["impact_reason"] = (", ".join(parts)).capitalize() + "."
+
         best = team_analysis[0]
         worst = team_analysis[-1]
+        me_member = next((m for m in team_analysis if m["is_me"]), None)
+        # Na derrota, destaca quem teve a MAIOR % de culpa; na vitória, quem teve a MAIOR % de importância
+        top_blame = max(team_analysis, key=lambda x: x["impact_pct"]) if not won else worst
+        top_carry = max(team_analysis, key=lambda x: x["impact_pct"]) if won else best
+
         wc = worst["severity_counts"]
         worst_reason = (
-            f"{worst['hero_name']} (Pos {worst['position']}) teve o maior peso negativo no time: "
+            f"{worst['hero_name']} (Pos {worst['position']}) teve o maior peso negativo no time "
+            f"({worst['impact_pct']}% {'da culpa na derrota' if not won else 'de peso na vitória'}): "
             f"{wc['CRÍTICO']} erro(s) CRÍTICO(S), {wc['GRAVE']} GRAVE(S), {wc['MODERADO']} MODERADO(S) e {wc['LEVE']} LEVE(S) "
             f"(índice de erro {worst['error_score']} pts, KDA {worst['kda']})."
         )
@@ -1439,18 +1537,24 @@ def analyze_match_telemetry(
             worst_reason += f" Erro mais pesado: [{top_err['severity']}] {top_err['headline']} ({top_err['consequence']})."
 
         team_verdict = {
-            "best_hero": best["hero_name"],
-            "best_pos": best["position"],
-            "best_is_me": best["is_me"],
-            "best_bracket": best["overall_bracket"],
-            "best_kda": best["kda"],
-            "worst_hero": worst["hero_name"],
-            "worst_pos": worst["position"],
-            "worst_is_me": worst["is_me"],
-            "worst_bracket": worst["overall_bracket"],
-            "worst_kda": worst["kda"],
-            "worst_error_score": worst["error_score"],
+            "won": won,
+            "best_hero": top_carry["hero_name"],
+            "best_pos": top_carry["position"],
+            "best_is_me": top_carry["is_me"],
+            "best_bracket": top_carry["overall_bracket"],
+            "best_kda": top_carry["kda"],
+            "best_impact_pct": top_carry["impact_pct"],
+            "worst_hero": top_blame["hero_name"] if not won else worst["hero_name"],
+            "worst_pos": top_blame["position"] if not won else worst["position"],
+            "worst_is_me": top_blame["is_me"] if not won else worst["is_me"],
+            "worst_bracket": top_blame["overall_bracket"] if not won else worst["overall_bracket"],
+            "worst_kda": top_blame["kda"] if not won else worst["kda"],
+            "worst_error_score": top_blame["error_score"] if not won else worst["error_score"],
+            "worst_impact_pct": top_blame["impact_pct"] if not won else worst["impact_pct"],
             "worst_reason": worst_reason,
+            "my_impact_pct": me_member["impact_pct"] if me_member else 20.0,
+            "my_rank": me_member["rank"] if me_member else 3,
+            "my_impact_reason": me_member["impact_reason"] if me_member else "",
         }
 
     return {

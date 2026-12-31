@@ -103,6 +103,8 @@ class OllamaCoach:
                     "kda": m["kda"],
                     "graus_erro": m["severity_counts"],
                     "error_score": m["error_score"],
+                    "peso_pct": m.get("impact_pct"),
+                    "motivo_peso": m.get("impact_reason"),
                 }
                 for m in (telemetry.get("team_analysis") or [])
             ],
@@ -124,7 +126,8 @@ class OllamaCoach:
             "Você é um coach de Dota 2 de alto nível, baseado em evidências reais do replay, direto, prático e objetivo em Português do Brasil.\n"
             "DIRETRIZES DO MANUAL DA FUNÇÃO (MIT Playbook):\n"
             f"{role_guide}\n\n"
-            "REGRAS INEGOCIÁVEIS DE COACHING (anti-alucinação e justiça por função):\n"
+            "REGRAS INEGOCIÁVEIS DE COACHING (100% REALISMO, ZERO PASSAÇÃO DE PANO):\n"
+            "0. SEJA 100% REALISTA E DIRETO — NUNCA passe a mão pela cabeça do aluno. Se ele foi o principal culpado da derrota ou foi carregado na vitória, fale claramente com os números e a porcentagem real (`peso_pct`); se outro aliado afundou mais, aponte a parcela exata de cada um sem suavizar os erros do próprio aluno.\n"
             "1. NUNCA invente números, tempos, heróis, cooldowns ou eventos que não estejam nos dados fornecidos (Unknown != false).\n"
             "2. NÃO mencione brackets ou medalhas (Herald/Archon/Immortal etc.). Foque apenas em decisões reais, números objetivos e consequências.\n"
             "3. Justiça por função: Pos 1 (Carry) com baixa participação em lutas antes dos 20 min / antes da BKB ou 1º item core está JOGANDO CERTO — nunca puna isso.\n"
@@ -321,9 +324,23 @@ class OllamaCoach:
             km0 = wp["key_moments"][0]
             wp_note = f" Maior virada da partida: {km0['summary']}."
 
+        tv = telemetry.get("team_verdict") or {}
+        pct_note = ""
+        if tv.get("my_impact_pct") is not None:
+            if telemetry["won"]:
+                pct_note = (
+                    f" Sua importância real na vitória: {tv['my_impact_pct']}% (#{tv.get('my_rank', '?')} do time; "
+                    f"maior motor da vitória: {tv['best_hero']} com {tv.get('best_impact_pct', 0)}%)."
+                )
+            else:
+                pct_note = (
+                    f" Sua parcela real de culpa na derrota: {tv['my_impact_pct']}% (#{tv.get('my_rank', '?')} do time; "
+                    f"maior peso na derrota: {tv['worst_hero']} com {tv.get('worst_impact_pct', 0)}%)."
+                )
+
         resumo = (
             f"Partida de {telemetry['hero_name']} (Pos {telemetry['position']}) encerrada em {telemetry['duration_str']} "
-            f"com KDA {telemetry['kda']} e {telemetry['gpm']} GPM.{wp_note} "
+            f"com KDA {telemetry['kda']} e {telemetry['gpm']} GPM.{pct_note}{wp_note} "
             f"Maior concentração de erros em {telemetry['worst_phase']}."
         )
         if note:

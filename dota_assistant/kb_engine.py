@@ -948,7 +948,7 @@ def detect_macro_decisions(
     if position <= 3 and len(lh_t) >= 16:
         dead_windows = 0
         m = 10
-        end_m = min(len(lh_t) - 3, max(10, (duration // 60) - 2))
+        end_m = min(len(lh_t) - 4, max(10, (duration // 60) - 2))
         while m <= end_m and dead_windows < 2:
             lh_gain = int(lh_t[m + 3]) - int(lh_t[m])
             if lh_gain <= 4:

@@ -268,11 +268,10 @@ def get_evolution_report(
 ) -> Dict[str, Any]:
     """
     Gera o relatório completo de frequência de erros (Alta, Média e Baixa frequência),
-    séries temporais, dossiê por posição (Pos 1–5) e mapa de calor acumulado de mortes/wards.
+    séries temporais e dossiê por posição (Pos 1–5).
     """
     init_db()
     rules_by_id = {r["id"]: r for r in load_rules()}
-    cache_dir = DATA_DIR / "matches_cache"
 
     with _conn() as con:
         if account_id:
@@ -325,7 +324,6 @@ def get_evolution_report(
             "total_matches": 0,
             "excluded_turbo": excluded_turbo,
             "role_dossier": role_dossier,
-            "heatmap": {"deaths": [], "ally_obs": [], "dewarded_obs": [], "matches_with_map": 0},
             "wins": 0,
             "winrate": 0.0,
             "avg_error_score": 0.0,
@@ -351,7 +349,7 @@ def get_evolution_report(
             },
         }
 
-    # Agrega erros reais + Mapa de Calor Acumulado (mortes do jogador e wards do time!)
+    # Agrega erros reais a partir de telemetry_json
     error_agg: Dict[str, Dict[str, Any]] = {}
     labels: List[str] = []
     error_scores: List[int] = []
@@ -365,41 +363,9 @@ def get_evolution_report(
     team_ranks: List[int] = []
     wins = 0
 
-    heatmap_deaths: List[List[int]] = []
-    heatmap_ally_obs: List[List[int]] = []
-    heatmap_dewarded_obs: List[List[int]] = []
-    matches_with_map = 0
-
     for idx, (row, tel) in enumerate(rows, start=1):
         if row["won"]:
             wins += 1
-
-        # Coleta coordenadas de mortes e wards no cache local da partida para o Mapa de Calor
-        mid = int(row["match_id"])
-        p_slot = tel.get("player_slot")
-        my_team = 2 if tel.get("is_radiant", True) else 3
-        got_map = False
-        cpath = cache_dir / f"{mid}.json"
-        if cpath.exists():
-            try:
-                raw = json.loads(cpath.read_text(encoding="utf-8"))
-                mdeaths = raw.get("map_deaths") or []
-                mwards = raw.get("map_wards") or []
-                if mdeaths or mwards:
-                    got_map = True
-                    for md in mdeaths:
-                        if p_slot is not None and int(md.get("slot", -1)) == int(p_slot):
-                            heatmap_deaths.append([int(md.get("x", 500)), int(md.get("y", 500))])
-                    for mw in mwards:
-                        if mw.get("type") == "obs" and int(mw.get("team", 0)) == my_team:
-                            pt = [int(mw.get("x", 500)), int(mw.get("y", 500))]
-                            heatmap_ally_obs.append(pt)
-                            if mw.get("dewarded"):
-                                heatmap_dewarded_obs.append(pt)
-            except Exception:
-                pass
-        if got_map:
-            matches_with_map += 1
 
         hero = row["hero_name"]
         short_hero = hero if len(hero) <= 12 else hero[:11] + "…"
@@ -510,12 +476,6 @@ def get_evolution_report(
         "total_matches": total_matches,
         "excluded_turbo": excluded_turbo,
         "role_dossier": role_dossier,
-        "heatmap": {
-            "deaths": heatmap_deaths,
-            "ally_obs": heatmap_ally_obs,
-            "dewarded_obs": heatmap_dewarded_obs,
-            "matches_with_map": matches_with_map,
-        },
         "wins": wins,
         "winrate": round(100.0 * wins / total_matches, 1),
         "avg_error_score": round(sum(error_scores) / total_matches, 1),

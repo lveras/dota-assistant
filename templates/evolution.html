@@ -111,57 +111,37 @@
   </div>
 </div>
 
-<!-- Mapa de Calor Acumulado (Mortes & Wards) + Dossiê por Posição -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6 items-start">
-  <div class="lg:col-span-5 card rounded-xl p-5">
-    <div class="flex items-center justify-between gap-2 mb-2">
-      <div>
-        <h2 class="text-sm font-bold text-white">🔥 Mapa de Calor Acumulado</h2>
-        <p class="text-xs text-slate-400">Agregado de {{ evo.heatmap.matches_with_map }} partida(s) com telemetria 2D.</p>
-      </div>
-      <div class="flex gap-1 text-[11px]">
-        <button type="button" data-hm="deaths" onclick="setHeatmapLayer('deaths')" class="hm-btn px-2 py-1 rounded bg-red-600 text-white font-semibold cursor-pointer">Mortes ({{ evo.heatmap.deaths | length }})</button>
-        <button type="button" data-hm="ally_obs" onclick="setHeatmapLayer('ally_obs')" class="hm-btn px-2 py-1 rounded bg-slate-800 text-slate-300 font-semibold cursor-pointer">Wards ({{ evo.heatmap.ally_obs | length }})</button>
-        <button type="button" data-hm="dewarded_obs" onclick="setHeatmapLayer('dewarded_obs')" class="hm-btn px-2 py-1 rounded bg-slate-800 text-slate-300 font-semibold cursor-pointer">Derrubadas ({{ evo.heatmap.dewarded_obs | length }})</button>
-      </div>
-    </div>
-    <div class="relative w-full aspect-square rounded-xl overflow-hidden border border-slate-700/80 bg-slate-950">
-      <canvas id="evoHeatmapCanvas" width="520" height="520" class="w-full h-full block"></canvas>
-    </div>
-    <p id="hmHint" class="text-[11px] text-slate-400 mt-2">Zonas mais quentes em vermelho mostram exatamente onde você mais morre ao longo das partidas.</p>
-  </div>
-
-  <div class="lg:col-span-7 card rounded-xl p-5">
-    <h2 class="text-sm font-bold text-white mb-1">📊 Dossiê por Posição (Pos 1–5)</h2>
-    <p class="text-xs text-slate-400 mb-3">Desempenho isolado por função (sem misturar métricas de Carry com Suporte).</p>
-    <div class="overflow-x-auto">
-      <table class="w-full text-xs text-left">
-        <thead class="text-slate-400 uppercase border-b border-slate-800">
-          <tr>
-            <th class="py-2">Função</th>
-            <th class="py-2">Partidas</th>
-            <th class="py-2">Vitórias</th>
-            <th class="py-2">Winrate</th>
-            <th class="py-2">GPM Médio</th>
-            <th class="py-2 text-right">Pts Erro Médio</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-800/70">
-          {% for rd in evo.role_dossier %}
-          <tr class="hover:bg-slate-800/30">
-            <td class="py-2.5 font-bold text-white">
-              <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ rd.position }}" class="hover:text-emerald-400">Pos {{ rd.position }}</a>
-            </td>
-            <td class="py-2.5 text-slate-300">{{ rd.matches }}</td>
-            <td class="py-2.5 text-slate-300">{{ rd.wins }}</td>
-            <td class="py-2.5 font-mono font-bold {% if rd.winrate >= 50 %}text-emerald-400{% else %}text-red-400{% endif %}">{{ rd.winrate }}%</td>
-            <td class="py-2.5 font-mono text-sky-300">{{ rd.avg_gpm }}</td>
-            <td class="py-2.5 text-right font-mono font-bold {% if rd.avg_error_score <= 12 %}text-emerald-400{% elif rd.avg_error_score <= 22 %}text-amber-300{% else %}text-red-400{% endif %}">{{ rd.avg_error_score }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+<!-- Dossiê por Posição -->
+<div class="card rounded-xl p-5 mb-6">
+  <h2 class="text-sm font-bold text-white mb-1">📊 Dossiê por Posição (Pos 1–5)</h2>
+  <p class="text-xs text-slate-400 mb-3">Desempenho isolado por função (sem misturar métricas de Carry com Suporte).</p>
+  <div class="overflow-x-auto">
+    <table class="w-full text-xs text-left">
+      <thead class="text-slate-400 uppercase border-b border-slate-800">
+        <tr>
+          <th class="py-2">Função</th>
+          <th class="py-2">Partidas</th>
+          <th class="py-2">Vitórias</th>
+          <th class="py-2">Winrate</th>
+          <th class="py-2">GPM Médio</th>
+          <th class="py-2 text-right">Pts Erro Médio</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800/70">
+        {% for rd in evo.role_dossier %}
+        <tr class="hover:bg-slate-800/30">
+          <td class="py-2.5 font-bold text-white">
+            <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ rd.position }}" class="hover:text-emerald-400">Pos {{ rd.position }}</a>
+          </td>
+          <td class="py-2.5 text-slate-300">{{ rd.matches }}</td>
+          <td class="py-2.5 text-slate-300">{{ rd.wins }}</td>
+          <td class="py-2.5 font-mono font-bold {% if rd.winrate >= 50 %}text-emerald-400{% else %}text-red-400{% endif %}">{{ rd.winrate }}%</td>
+          <td class="py-2.5 font-mono text-sky-300">{{ rd.avg_gpm }}</td>
+          <td class="py-2.5 text-right font-mono font-bold {% if rd.avg_error_score <= 12 %}text-emerald-400{% elif rd.avg_error_score <= 22 %}text-amber-300{% else %}text-red-400{% endif %}">{{ rd.avg_error_score }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -359,73 +339,6 @@
       }
     }
   });
-
-  // 5. Mapa de Calor Acumulado (Canvas sobre /static/minimap.jpg)
-  const HM_DATA = {{ evo.heatmap | tojson }};
-  const hmCanvas = document.getElementById('evoHeatmapCanvas');
-  const hmCtx = hmCanvas ? hmCanvas.getContext('2d') : null;
-  const hmBg = new Image();
-  hmBg.src = '/static/minimap.jpg';
-  let hmLayer = 'deaths';
-  hmBg.onload = () => drawHeatmap();
-
-  function drawHeatmap() {
-    if (!hmCtx) return;
-    const W = hmCanvas.width, H = hmCanvas.height;
-    hmCtx.clearRect(0, 0, W, H);
-    if (hmBg.complete && hmBg.naturalWidth > 0) {
-      hmCtx.drawImage(hmBg, 0, 0, W, H);
-      hmCtx.fillStyle = 'rgba(8, 12, 20, 0.35)';
-      hmCtx.fillRect(0, 0, W, H);
-    } else {
-      hmCtx.fillStyle = '#0f172a';
-      hmCtx.fillRect(0, 0, W, H);
-    }
-    const pts = HM_DATA[hmLayer] || [];
-    const colors = {
-      deaths: ['rgba(239, 68, 68, 0.55)', 'rgba(249, 115, 22, 0.22)', '#ef4444'],
-      ally_obs: ['rgba(250, 204, 21, 0.45)', 'rgba(52, 211, 153, 0.16)', '#facc15'],
-      dewarded_obs: ['rgba(251, 146, 60, 0.55)', 'rgba(239, 68, 68, 0.20)', '#fb923c'],
-    }[hmLayer];
-
-    for (const [nx, ny] of pts) {
-      const x = (nx / 1000) * W;
-      const y = (ny / 1000) * H;
-      const grad = hmCtx.createRadialGradient(x, y, 2, x, y, 28);
-      grad.addColorStop(0, colors[0]);
-      grad.addColorStop(0.5, colors[1]);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      hmCtx.fillStyle = grad;
-      hmCtx.beginPath();
-      hmCtx.arc(x, y, 28, 0, Math.PI * 2);
-      hmCtx.fill();
-    }
-    for (const [nx, ny] of pts) {
-      const x = (nx / 1000) * W;
-      const y = (ny / 1000) * H;
-      hmCtx.fillStyle = colors[2];
-      hmCtx.beginPath();
-      hmCtx.arc(x, y, 3, 0, Math.PI * 2);
-      hmCtx.fill();
-    }
-  }
-
-  window.setHeatmapLayer = (layer) => {
-    hmLayer = layer;
-    const hints = {
-      deaths: 'Zonas mais quentes em vermelho mostram exatamente onde você mais morre ao longo das partidas.',
-      ally_obs: 'Locais onde seu time mais posiciona Observer Wards ao longo das partidas.',
-      dewarded_obs: 'Pontos óbvios onde suas Observer Wards foram mais derrubadas (dewarded) pelos inimigos.',
-    };
-    document.getElementById('hmHint').textContent = hints[layer];
-    document.querySelectorAll('.hm-btn').forEach(b => {
-      const on = b.dataset.hm === layer;
-      const activeBg = layer === 'deaths' ? 'bg-red-600' : (layer === 'ally_obs' ? 'bg-amber-600' : 'bg-orange-600');
-      b.className = `hm-btn px-2 py-1 rounded font-semibold cursor-pointer ${on ? activeBg + ' text-white' : 'bg-slate-800 text-slate-300'}`;
-    });
-    drawHeatmap();
-  };
-  drawHeatmap();
 </script>
 {% endif %}
 {% endblock %}

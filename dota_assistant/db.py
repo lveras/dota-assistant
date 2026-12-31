@@ -261,137 +261,22 @@ def get_pattern_summary() -> Dict[str, Any]:
         }
 
 
-def get_evolution_report(
-    account_id: Optional[int] = None,
-    position_filter: Optional[int] = None,
-    exclude_turbo: bool = True,
-) -> Dict[str, Any]:
-    """
-    Gera o relatório completo de frequência de erros (Alta, Média e Baixa frequência),
-    séries temporais e dossiê por posição (Pos 1–5).
-    """
-    init_db()
-    rules_by_id = {r["id"]: r for r in load_rules()}
+POS_LABELS = {
+    1: "Carry (Pos 1)",
+    2: "Mid (Pos 2)",
+    3: "Offlane (Pos 3)",
+    4: "Soft Sup (Pos 4)",
+    5: "Hard Sup (Pos 5)",
+}
 
-    with _conn() as con:
-        if account_id:
-            all_rows = con.execute(
-                "SELECT * FROM analyses WHERE account_id = ? ORDER BY match_id ASC",
-                (account_id,),
-            ).fetchall()
-        else:
-            all_rows = con.execute("SELECT * FROM analyses ORDER BY match_id ASC").fetchall()
 
-    # Filtra Turbo (game_mode == 23) e posição selecionada, e compila Dossiê por Posição
-    rows = []
-    excluded_turbo = 0
-    pos_agg: Dict[int, Dict[str, Any]] = {}
-    for row in all_rows:
-        tel = json.loads(row["telemetry_json"])
-        gmode = int(tel.get("game_mode") or 0)
-        if exclude_turbo and gmode == 23:
-            excluded_turbo += 1
-            continue
-        pnum = int(row["position"])
-        pa = pos_agg.setdefault(pnum, {"position": pnum, "matches": 0, "wins": 0, "gpm_sum": 0, "err_sum": 0})
-        pa["matches"] += 1
-        if row["won"]:
-            pa["wins"] += 1
-        pa["gpm_sum"] += int(tel.get("gpm") or 0)
-        pa["err_sum"] += int(tel.get("error_score") or 0)
-        if position_filter and pnum != position_filter:
-            continue
-        rows.append((row, tel))
+def _aggregate_errors(subset_rows: List[tuple], rules_by_id: Dict[str, Any]) -> Dict[str, Any]:
+    total = len(subset_rows)
+    if total == 0:
+        return {"freq_high": [], "freq_medium": [], "freq_low": [], "all_errors_ranked": []}
 
-    role_dossier = []
-    for pnum in sorted(pos_agg.keys()):
-        pa = pos_agg[pnum]
-        m = pa["matches"]
-        role_dossier.append(
-            {
-                "position": pnum,
-                "matches": m,
-                "wins": pa["wins"],
-                "winrate": round(100.0 * pa["wins"] / m, 1) if m else 0.0,
-                "avg_gpm": int(round(pa["gpm_sum"] / m)) if m else 0,
-                "avg_error_score": round(pa["err_sum"] / m, 1) if m else 0.0,
-            }
-        )
-
-    total_matches = len(rows)
-    if total_matches == 0:
-        return {
-            "total_matches": 0,
-            "excluded_turbo": excluded_turbo,
-            "role_dossier": role_dossier,
-            "wins": 0,
-            "winrate": 0.0,
-            "avg_error_score": 0.0,
-            "avg_gpm": 0,
-            "avg_rank": 0.0,
-            "trends": {},
-            "freq_high": [],
-            "freq_medium": [],
-            "freq_low": [],
-            "all_errors_ranked": [],
-            "charts": {
-                "labels": [],
-                "error_scores": [],
-                "moving_avg_errors": [],
-                "criticos": [],
-                "graves": [],
-                "moderados": [],
-                "leves": [],
-                "gpm": [],
-                "lh10": [],
-                "lh20": [],
-                "team_ranks": [],
-            },
-        }
-
-    # Agrega erros reais a partir de telemetry_json
     error_agg: Dict[str, Dict[str, Any]] = {}
-    labels: List[str] = []
-    error_scores: List[int] = []
-    criticos: List[int] = []
-    graves: List[int] = []
-    moderados: List[int] = []
-    leves: List[int] = []
-    gpms: List[int] = []
-    lh10s: List[Optional[int]] = []
-    lh20s: List[Optional[int]] = []
-    team_ranks: List[int] = []
-    wins = 0
-
-    for idx, (row, tel) in enumerate(rows, start=1):
-        if row["won"]:
-            wins += 1
-
-        hero = row["hero_name"]
-        short_hero = hero if len(hero) <= 12 else hero[:11] + "…"
-        labels.append(f"#{idx} {short_hero}")
-
-        sc = tel.get("severity_counts") or {"CRÍTICO": 0, "GRAVE": 0, "MODERADO": 0, "LEVE": 0}
-        es = int(tel.get("error_score") or 0)
-        error_scores.append(es)
-        criticos.append(int(sc.get("CRÍTICO", 0)))
-        graves.append(int(sc.get("GRAVE", 0)))
-        moderados.append(int(sc.get("MODERADO", 0)))
-        leves.append(int(sc.get("LEVE", 0)))
-        gpms.append(int(tel.get("gpm") or 0))
-
-        bm = tel.get("benchmarks") or {}
-        lh10s.append(bm.get("lh_10"))
-        lh20s.append(bm.get("lh_20"))
-
-        my_rank = 3
-        for m in tel.get("team_analysis") or []:
-            if m.get("is_me"):
-                my_rank = int(m.get("rank", 3))
-                break
-        team_ranks.append(my_rank)
-
-        # Contabiliza cada tipo de erro no máximo 1x por partida para medir "% de partidas em que ocorre"
+    for row, tel in subset_rows:
         seen_in_match = set()
         for pl in tel.get("detected_plays") or []:
             if pl.get("verdict") != "erro":
@@ -420,21 +305,13 @@ def get_evolution_report(
                 seen_in_match.add(rid)
                 entry["matches_count"] += 1
 
-    # Média móvel de 4 partidas nos pontos de erro
-    moving_avg: List[float] = []
-    window = 4
-    for i in range(len(error_scores)):
-        chunk = error_scores[max(0, i - window + 1) : i + 1]
-        moving_avg.append(round(sum(chunk) / len(chunk), 1))
-
-    # Classifica em Alta (>=35% das partidas), Média (15%–34%) e Baixa (<15%)
     freq_high: List[Dict[str, Any]] = []
     freq_medium: List[Dict[str, Any]] = []
     freq_low: List[Dict[str, Any]] = []
     all_ranked: List[Dict[str, Any]] = []
 
     for item in error_agg.values():
-        pct = round(100.0 * item["matches_count"] / total_matches, 1)
+        pct = round(100.0 * item["matches_count"] / total, 1)
         item["frequency_pct"] = pct
         all_ranked.append(item)
         if pct >= 35.0:
@@ -452,6 +329,220 @@ def get_evolution_report(
     freq_high.sort(key=sort_key, reverse=True)
     freq_medium.sort(key=sort_key, reverse=True)
     freq_low.sort(key=sort_key, reverse=True)
+
+    return {
+        "freq_high": freq_high,
+        "freq_medium": freq_medium,
+        "freq_low": freq_low,
+        "all_errors_ranked": all_ranked[:10],
+    }
+
+
+def get_evolution_report(
+    account_id: Optional[int] = None,
+    position_filter: Optional[int] = None,
+    hero_filter: Optional[str] = None,
+    exclude_turbo: bool = True,
+) -> Dict[str, Any]:
+    """
+    Gera o relatório completo de frequência de erros (Geral, por Função Pos 1–5 e por Herói),
+    séries temporais e dossiê por posição.
+    """
+    init_db()
+    rules_by_id = {r["id"]: r for r in load_rules()}
+
+    with _conn() as con:
+        if account_id:
+            all_rows = con.execute(
+                "SELECT * FROM analyses WHERE account_id = ? ORDER BY match_id ASC",
+                (account_id,),
+            ).fetchall()
+        else:
+            all_rows = con.execute("SELECT * FROM analyses ORDER BY match_id ASC").fetchall()
+
+    # Filtra Turbo (game_mode == 23), posição e herói; coleta lista de heróis e dossiê por posição
+    rows = []
+    excluded_turbo = 0
+    pos_agg: Dict[int, Dict[str, Any]] = {}
+    hero_counts: Dict[str, int] = {}
+    hero_filter_lc = hero_filter.strip().lower() if hero_filter else None
+
+    for row in all_rows:
+        tel = json.loads(row["telemetry_json"])
+        gmode = int(tel.get("game_mode") or 0)
+        if exclude_turbo and gmode == 23:
+            excluded_turbo += 1
+            continue
+        hname = str(row["hero_name"])
+        hero_counts[hname] = hero_counts.get(hname, 0) + 1
+        pnum = int(row["position"])
+        pa = pos_agg.setdefault(pnum, {"position": pnum, "matches": 0, "wins": 0, "gpm_sum": 0, "err_sum": 0})
+        pa["matches"] += 1
+        if row["won"]:
+            pa["wins"] += 1
+        pa["gpm_sum"] += int(tel.get("gpm") or 0)
+        pa["err_sum"] += int(tel.get("error_score") or 0)
+        if position_filter and pnum != position_filter:
+            continue
+        if hero_filter_lc and hname.lower() != hero_filter_lc:
+            continue
+        rows.append((row, tel))
+
+    available_heroes = [
+        {"name": name, "matches": cnt}
+        for name, cnt in sorted(hero_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+    role_dossier = []
+    for pnum in sorted(pos_agg.keys()):
+        pa = pos_agg[pnum]
+        m = pa["matches"]
+        role_dossier.append(
+            {
+                "position": pnum,
+                "matches": m,
+                "wins": pa["wins"],
+                "winrate": round(100.0 * pa["wins"] / m, 1) if m else 0.0,
+                "avg_gpm": int(round(pa["gpm_sum"] / m)) if m else 0,
+                "avg_error_score": round(pa["err_sum"] / m, 1) if m else 0.0,
+            }
+        )
+
+    total_matches = len(rows)
+    if total_matches == 0:
+        return {
+            "total_matches": 0,
+            "excluded_turbo": excluded_turbo,
+            "available_heroes": available_heroes,
+            "role_dossier": role_dossier,
+            "wins": 0,
+            "winrate": 0.0,
+            "avg_error_score": 0.0,
+            "avg_gpm": 0,
+            "avg_rank": 0.0,
+            "trends": {},
+            "freq_high": [],
+            "freq_medium": [],
+            "freq_low": [],
+            "all_errors_ranked": [],
+            "errors_by_position": [],
+            "errors_by_hero": [],
+            "charts": {
+                "labels": [],
+                "error_scores": [],
+                "moving_avg_errors": [],
+                "criticos": [],
+                "graves": [],
+                "moderados": [],
+                "leves": [],
+                "gpm": [],
+                "lh10": [],
+                "lh20": [],
+                "team_ranks": [],
+            },
+        }
+
+    labels: List[str] = []
+    error_scores: List[int] = []
+    criticos: List[int] = []
+    graves: List[int] = []
+    moderados: List[int] = []
+    leves: List[int] = []
+    gpms: List[int] = []
+    lh10s: List[Optional[int]] = []
+    lh20s: List[Optional[int]] = []
+    team_ranks: List[int] = []
+    wins = 0
+
+    by_pos_rows: Dict[int, List[tuple]] = {}
+    by_hero_rows: Dict[str, List[tuple]] = {}
+
+    for idx, (row, tel) in enumerate(rows, start=1):
+        if row["won"]:
+            wins += 1
+
+        hero = str(row["hero_name"])
+        pnum = int(row["position"])
+        by_pos_rows.setdefault(pnum, []).append((row, tel))
+        by_hero_rows.setdefault(hero, []).append((row, tel))
+
+        short_hero = hero if len(hero) <= 12 else hero[:11] + "…"
+        labels.append(f"#{idx} {short_hero}")
+
+        sc = tel.get("severity_counts") or {"CRÍTICO": 0, "GRAVE": 0, "MODERADO": 0, "LEVE": 0}
+        es = int(tel.get("error_score") or 0)
+        error_scores.append(es)
+        criticos.append(int(sc.get("CRÍTICO", 0)))
+        graves.append(int(sc.get("GRAVE", 0)))
+        moderados.append(int(sc.get("MODERADO", 0)))
+        leves.append(int(sc.get("LEVE", 0)))
+        gpms.append(int(tel.get("gpm") or 0))
+
+        bm = tel.get("benchmarks") or {}
+        lh10s.append(bm.get("lh_10"))
+        lh20s.append(bm.get("lh_20"))
+
+        my_rank = 3
+        for m in tel.get("team_analysis") or []:
+            if m.get("is_me"):
+                my_rank = int(m.get("rank", 3))
+                break
+        team_ranks.append(my_rank)
+
+    # Agregação Geral
+    general_errs = _aggregate_errors(rows, rules_by_id)
+
+    # Agregação Por Função (Pos 1–5)
+    errors_by_position: List[Dict[str, Any]] = []
+    for pnum in sorted(by_pos_rows.keys()):
+        sub = by_pos_rows[pnum]
+        m_cnt = len(sub)
+        w_cnt = sum(1 for r, _ in sub if r["won"])
+        avg_g = int(round(sum(int(t.get("gpm") or 0) for _, t in sub) / m_cnt))
+        avg_e = round(sum(int(t.get("error_score") or 0) for _, t in sub) / m_cnt, 1)
+        agg = _aggregate_errors(sub, rules_by_id)
+        errors_by_position.append(
+            {
+                "position": pnum,
+                "label": POS_LABELS.get(pnum, f"Pos {pnum}"),
+                "matches": m_cnt,
+                "wins": w_cnt,
+                "winrate": round(100.0 * w_cnt / m_cnt, 1),
+                "avg_gpm": avg_g,
+                "avg_error_score": avg_e,
+                **agg,
+            }
+        )
+
+    # Agregação Por Herói
+    errors_by_hero: List[Dict[str, Any]] = []
+    for hname, sub in by_hero_rows.items():
+        m_cnt = len(sub)
+        w_cnt = sum(1 for r, _ in sub if r["won"])
+        avg_g = int(round(sum(int(t.get("gpm") or 0) for _, t in sub) / m_cnt))
+        avg_e = round(sum(int(t.get("error_score") or 0) for _, t in sub) / m_cnt, 1)
+        positions = sorted({int(r["position"]) for r, _ in sub})
+        agg = _aggregate_errors(sub, rules_by_id)
+        errors_by_hero.append(
+            {
+                "hero_name": hname,
+                "matches": m_cnt,
+                "wins": w_cnt,
+                "winrate": round(100.0 * w_cnt / m_cnt, 1),
+                "avg_gpm": avg_g,
+                "avg_error_score": avg_e,
+                "positions": positions,
+                **agg,
+            }
+        )
+    errors_by_hero.sort(key=lambda x: (x["matches"], x["avg_error_score"]), reverse=True)
+
+    # Média móvel de 4 partidas nos pontos de erro
+    moving_avg: List[float] = []
+    window = 4
+    for i in range(len(error_scores)):
+        chunk = error_scores[max(0, i - window + 1) : i + 1]
+        moving_avg.append(round(sum(chunk) / len(chunk), 1))
 
     # Cálculo de tendência (primeira metade vs segunda metade das partidas)
     trends: Dict[str, Any] = {}
@@ -475,6 +566,7 @@ def get_evolution_report(
     return {
         "total_matches": total_matches,
         "excluded_turbo": excluded_turbo,
+        "available_heroes": available_heroes,
         "role_dossier": role_dossier,
         "wins": wins,
         "winrate": round(100.0 * wins / total_matches, 1),
@@ -482,10 +574,12 @@ def get_evolution_report(
         "avg_gpm": int(round(sum(gpms) / total_matches)),
         "avg_rank": round(sum(team_ranks) / total_matches, 1),
         "trends": trends,
-        "freq_high": freq_high,
-        "freq_medium": freq_medium,
-        "freq_low": freq_low,
-        "all_errors_ranked": all_ranked[:10],
+        "freq_high": general_errs["freq_high"],
+        "freq_medium": general_errs["freq_medium"],
+        "freq_low": general_errs["freq_low"],
+        "all_errors_ranked": general_errs["all_errors_ranked"],
+        "errors_by_position": errors_by_position,
+        "errors_by_hero": errors_by_hero,
         "charts": {
             "labels": labels,
             "error_scores": error_scores,

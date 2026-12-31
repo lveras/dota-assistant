@@ -260,14 +260,16 @@ def regerar_ia_com_persona(match_id: int, persona: str = Form("padrao")):
 
 
 @app.get("/evolucao", response_class=HTMLResponse)
-def ver_evolucao(request: Request, conta: str = "todas", pos: str = "todas", incluir_turbo: int = 0):
+def ver_evolucao(request: Request, conta: str = "todas", pos: str = "todas", heroi: str = "todos", incluir_turbo: int = 0):
     cfg = load_config()
     accounts = get_steam_accounts(cfg)
     acc_filter = int(conta) if conta.isdigit() else None
     pos_filter = int(pos) if pos.isdigit() and 1 <= int(pos) <= 5 else None
+    hero_filter = heroi.strip() if (heroi and heroi.strip().lower() != "todos") else None
     evo = get_evolution_report(
         account_id=acc_filter,
         position_filter=pos_filter,
+        hero_filter=hero_filter,
         exclude_turbo=(incluir_turbo == 0),
     )
     deleted_stats = get_deleted_replays_stats()
@@ -279,6 +281,7 @@ def ver_evolucao(request: Request, conta: str = "todas", pos: str = "todas", inc
             "accounts": accounts,
             "selected_account": acc_filter,
             "selected_pos": pos_filter,
+            "selected_hero": hero_filter,
             "incluir_turbo": incluir_turbo,
             "evo": evo,
             "deleted_stats": deleted_stats,

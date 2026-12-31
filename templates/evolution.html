@@ -10,26 +10,32 @@
       Acompanhamento cronológico das suas partidas salvas ({{ deleted_stats.count }} replays .dem limpos · {{ deleted_stats.freed_mb }} MB liberados no disco).
     </p>
   </div>
-  <!-- Filtro por Conta e Posição -->
+  <!-- Filtro por Conta, Posição e Herói -->
   <div class="flex flex-col items-end gap-2">
     <div class="flex flex-wrap gap-1.5">
-      <a href="/evolucao?conta=todas&pos={{ selected_pos or 'todas' }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold {% if not selected_account %}bg-emerald-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">
+      <a href="/evolucao?conta=todas&pos={{ selected_pos or 'todas' }}&heroi={{ (selected_hero or 'todos') | urlencode }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold {% if not selected_account %}bg-emerald-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">
         Todas as Contas
       </a>
       {% for acc in accounts %}
-      <a href="/evolucao?conta={{ acc.id }}&pos={{ selected_pos or 'todas' }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold {% if selected_account == acc.id %}bg-emerald-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">
+      <a href="/evolucao?conta={{ acc.id }}&pos={{ selected_pos or 'todas' }}&heroi={{ (selected_hero or 'todos') | urlencode }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold {% if selected_account == acc.id %}bg-emerald-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">
         {{ acc.label }}
       </a>
       {% endfor %}
     </div>
-    <div class="flex flex-wrap items-center gap-1.5 text-xs">
-      <span class="text-slate-400 mr-1">Função:</span>
-      <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos=todas" class="px-2.5 py-1 rounded-lg font-semibold {% if not selected_pos %}bg-indigo-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">Todas</a>
+    <div class="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+      <span class="text-slate-400 mr-0.5">Função:</span>
+      <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos=todas&heroi={{ (selected_hero or 'todos') | urlencode }}" class="px-2.5 py-1 rounded-lg font-semibold {% if not selected_pos %}bg-indigo-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">Todas</a>
       {% for p in [1,2,3,4,5] %}
-      <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ p }}" class="px-2.5 py-1 rounded-lg font-semibold {% if selected_pos == p %}bg-indigo-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">Pos {{ p }}</a>
+      <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ p }}&heroi={{ (selected_hero or 'todos') | urlencode }}" class="px-2.5 py-1 rounded-lg font-semibold {% if selected_pos == p %}bg-indigo-600 text-white{% else %}bg-slate-800 text-slate-300 hover:bg-slate-700{% endif %}">Pos {{ p }}</a>
       {% endfor %}
+      <select id="heroFilterSelect" onchange="location.href='/evolucao?conta={{ selected_account or 'todas' }}&pos={{ selected_pos or 'todas' }}&heroi=' + encodeURIComponent(this.value)" class="ml-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 font-semibold">
+        <option value="todos" {% if not selected_hero %}selected{% endif %}>Todos os Heróis</option>
+        {% for h in evo.available_heroes %}
+        <option value="{{ h.name }}" {% if selected_hero and selected_hero|lower == h.name|lower %}selected{% endif %}>{{ h.name }} ({{ h.matches }})</option>
+        {% endfor %}
+      </select>
       {% if evo.excluded_turbo > 0 %}
-      <span class="ml-2 px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px]">{{ evo.excluded_turbo }} Turbo(s) filtrados</span>
+      <span class="ml-1 px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px]">{{ evo.excluded_turbo }} Turbo(s) filtrados</span>
       {% endif %}
     </div>
   </div>
@@ -145,8 +151,21 @@
   </div>
 </div>
 
-<!-- Relatório Detalhado: Alta, Média e Baixa Frequência -->
-<div class="space-y-5">
+<!-- Relatório Detalhado de Erros: Geral | Por Função | Por Herói -->
+<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+  <div>
+    <h2 class="text-base font-bold text-white">Detalhamento dos Erros Recorrentes</h2>
+    <p class="text-xs text-slate-400">Alterne entre a visão geral, dividida por função (Pos 1–5) ou por herói.</p>
+  </div>
+  <div class="flex flex-wrap gap-1.5 text-xs">
+    <button type="button" data-err-tab="geral" onclick="setErrorTab('geral')" class="err-tab-btn px-3 py-1.5 rounded-lg font-bold bg-emerald-600 text-white cursor-pointer">🌐 Geral</button>
+    <button type="button" data-err-tab="funcao" onclick="setErrorTab('funcao')" class="err-tab-btn px-3 py-1.5 rounded-lg font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">🎯 Por Função ({{ evo.errors_by_position | length }})</button>
+    <button type="button" data-err-tab="heroi" onclick="setErrorTab('heroi')" class="err-tab-btn px-3 py-1.5 rounded-lg font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">🦸 Por Herói ({{ evo.errors_by_hero | length }})</button>
+  </div>
+</div>
+
+<!-- ABA: GERAL -->
+<div id="tab-geral" class="err-tab-panel space-y-5">
   <!-- ALTA FREQUÊNCIA -->
   <div class="card rounded-xl p-5 border-l-4 border-l-red-500">
     <div class="flex items-center justify-between mb-3">
@@ -238,6 +257,175 @@
     {% endif %}
   </div>
 </div>
+
+<!-- ABA: POR FUNÇÃO (Pos 1–5) -->
+<div id="tab-funcao" class="err-tab-panel hidden space-y-4">
+  {% for pg in evo.errors_by_position %}
+  <details class="card rounded-xl overflow-hidden" {% if loop.first %}open{% endif %}>
+    <summary class="px-5 py-3.5 cursor-pointer flex flex-wrap items-center justify-between gap-2 hover:bg-slate-800/40">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="text-sm font-bold text-white">{{ pg.label }}</span>
+        <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">{{ pg.matches }} jogo(s)</span>
+        <span class="px-2 py-0.5 rounded font-mono text-xs font-bold {% if pg.winrate >= 50 %}bg-emerald-500/20 text-emerald-300{% else %}bg-red-500/20 text-red-300{% endif %}">{{ pg.winrate }}% WR</span>
+        <span class="text-xs text-sky-300 font-mono">{{ pg.avg_gpm }} GPM médio</span>
+        <span class="text-xs font-mono font-bold {% if pg.avg_error_score <= 15 %}text-emerald-300{% elif pg.avg_error_score <= 30 %}text-amber-300{% else %}text-red-400{% endif %}">{{ pg.avg_error_score }} pts erro/jogo</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="text-red-300 font-semibold">{{ pg.freq_high | length }} alta</span>
+        <span class="text-amber-300 font-semibold">{{ pg.freq_medium | length }} média</span>
+        <span class="text-sky-300 font-semibold">{{ pg.freq_low | length }} baixa</span>
+        <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ pg.position }}&heroi={{ (selected_hero or 'todos') | urlencode }}" onclick="event.stopPropagation()" class="ml-1 px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 font-semibold">Filtrar gráficos</a>
+      </div>
+    </summary>
+    <div class="px-5 pb-5 pt-3 border-t border-slate-800/80 space-y-4">
+      {% if pg.freq_high %}
+      <div>
+        <div class="text-xs uppercase font-bold text-red-400 mb-2">Alta Frequência (&ge; 35% em {{ pg.label }})</div>
+        <div class="space-y-2">
+          {% for e in pg.freq_high %}
+          <div class="p-3 rounded-lg bg-slate-900/80 border border-red-900/40 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-red-600/30 text-red-200 font-mono font-bold">{{ e.frequency_pct }}%</span>
+                <span class="font-mono text-indigo-300">{{ e.rule_id }}</span>
+                <span class="font-bold text-white">{{ e.titulo }}</span>
+              </div>
+              <span class="text-slate-400">{{ e.matches_count }}/{{ pg.matches }} jogos · C:{{ e.severities['CRÍTICO'] }} G:{{ e.severities['GRAVE'] }} M:{{ e.severities['MODERADO'] }} L:{{ e.severities['LEVE'] }}</span>
+            </div>
+            <div class="mt-1.5 text-emerald-300"><strong>Como corrigir:</strong> {{ e.acao }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if pg.freq_medium %}
+      <div>
+        <div class="text-xs uppercase font-bold text-amber-300 mb-2">Média Frequência (15%–34%)</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {% for e in pg.freq_medium %}
+          <div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-white">{{ e.titulo }}</span>
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-mono font-bold">{{ e.frequency_pct }}% ({{ e.matches_count }}x)</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-0.5">C:{{ e.severities['CRÍTICO'] }} · G:{{ e.severities['GRAVE'] }} · M:{{ e.severities['MODERADO'] }} · L:{{ e.severities['LEVE'] }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if pg.freq_low %}
+      <div>
+        <div class="text-xs uppercase font-bold text-sky-400 mb-2">Baixa Frequência (&lt; 15%)</div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+          {% for e in pg.freq_low %}
+          <div class="p-2 rounded-lg bg-slate-900/60 border border-slate-800/80 text-[11px] flex items-center justify-between gap-2">
+            <span class="text-slate-200 truncate">{{ e.titulo }}</span>
+            <span class="font-mono text-sky-300 font-bold shrink-0">{{ e.frequency_pct }}%</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if not pg.freq_high and not pg.freq_medium and not pg.freq_low %}
+      <p class="text-xs text-slate-400">Nenhum erro registrado nesta função.</p>
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+</div>
+
+<!-- ABA: POR HERÓI -->
+<div id="tab-heroi" class="err-tab-panel hidden space-y-4">
+  {% for hg in evo.errors_by_hero %}
+  <details class="card rounded-xl overflow-hidden" {% if loop.index <= 3 %}open{% endif %}>
+    <summary class="px-5 py-3.5 cursor-pointer flex flex-wrap items-center justify-between gap-2 hover:bg-slate-800/40">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="text-sm font-bold text-white">{{ hg.hero_name }}</span>
+        <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[11px] font-mono">
+          {% for p in hg.positions %}Pos {{ p }}{% if not loop.last %}/{% endif %}{% endfor %}
+        </span>
+        <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-xs">{{ hg.matches }} jogo(s)</span>
+        <span class="px-2 py-0.5 rounded font-mono text-xs font-bold {% if hg.winrate >= 50 %}bg-emerald-500/20 text-emerald-300{% else %}bg-red-500/20 text-red-300{% endif %}">{{ hg.winrate }}% WR</span>
+        <span class="text-xs text-sky-300 font-mono">{{ hg.avg_gpm }} GPM médio</span>
+        <span class="text-xs font-mono font-bold {% if hg.avg_error_score <= 15 %}text-emerald-300{% elif hg.avg_error_score <= 30 %}text-amber-300{% else %}text-red-400{% endif %}">{{ hg.avg_error_score }} pts erro/jogo</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="text-red-300 font-semibold">{{ hg.freq_high | length }} alta</span>
+        <span class="text-amber-300 font-semibold">{{ hg.freq_medium | length }} média</span>
+        <span class="text-sky-300 font-semibold">{{ hg.freq_low | length }} baixa</span>
+        <a href="/evolucao?conta={{ selected_account or 'todas' }}&pos={{ selected_pos or 'todas' }}&heroi={{ hg.hero_name | urlencode }}" onclick="event.stopPropagation()" class="ml-1 px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 font-semibold">Filtrar gráficos</a>
+      </div>
+    </summary>
+    <div class="px-5 pb-5 pt-3 border-t border-slate-800/80 space-y-4">
+      {% if hg.freq_high %}
+      <div>
+        <div class="text-xs uppercase font-bold text-red-400 mb-2">Alta Frequência (&ge; 35% de {{ hg.hero_name }})</div>
+        <div class="space-y-2">
+          {% for e in hg.freq_high %}
+          <div class="p-3 rounded-lg bg-slate-900/80 border border-red-900/40 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-red-600/30 text-red-200 font-mono font-bold">{{ e.frequency_pct }}%</span>
+                <span class="font-mono text-indigo-300">{{ e.rule_id }}</span>
+                <span class="font-bold text-white">{{ e.titulo }}</span>
+              </div>
+              <span class="text-slate-400">{{ e.matches_count }}/{{ hg.matches }} jogos · C:{{ e.severities['CRÍTICO'] }} G:{{ e.severities['GRAVE'] }} M:{{ e.severities['MODERADO'] }} L:{{ e.severities['LEVE'] }}</span>
+            </div>
+            <div class="mt-1.5 text-emerald-300"><strong>Como corrigir:</strong> {{ e.acao }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if hg.freq_medium %}
+      <div>
+        <div class="text-xs uppercase font-bold text-amber-300 mb-2">Média Frequência (15%–34%)</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {% for e in hg.freq_medium %}
+          <div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-white">{{ e.titulo }}</span>
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-mono font-bold">{{ e.frequency_pct }}% ({{ e.matches_count }}x)</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-0.5">C:{{ e.severities['CRÍTICO'] }} · G:{{ e.severities['GRAVE'] }} · M:{{ e.severities['MODERADO'] }} · L:{{ e.severities['LEVE'] }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if hg.freq_low %}
+      <div>
+        <div class="text-xs uppercase font-bold text-sky-400 mb-2">Baixa Frequência (&lt; 15%)</div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+          {% for e in hg.freq_low %}
+          <div class="p-2 rounded-lg bg-slate-900/60 border border-slate-800/80 text-[11px] flex items-center justify-between gap-2">
+            <span class="text-slate-200 truncate">{{ e.titulo }}</span>
+            <span class="font-mono text-sky-300 font-bold shrink-0">{{ e.frequency_pct }}%</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if not hg.freq_high and not hg.freq_medium and not hg.freq_low %}
+      <p class="text-xs text-slate-400">Nenhum erro registrado com este herói.</p>
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+</div>
+
+<script>
+  window.setErrorTab = (tab) => {
+    document.querySelectorAll('.err-tab-panel').forEach(p => {
+      p.classList.toggle('hidden', p.id !== `tab-${tab}`);
+    });
+    document.querySelectorAll('.err-tab-btn').forEach(b => {
+      const on = b.dataset.errTab === tab;
+      b.className = `err-tab-btn px-3 py-1.5 rounded-lg font-bold cursor-pointer ${on ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`;
+    });
+  };
+</script>
 
 <script>
   const chartsData = {{ evo.charts | tojson }};

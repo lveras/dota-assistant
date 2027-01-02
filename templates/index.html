@@ -85,6 +85,30 @@
   </form>
 </div>
 
+<!-- Auto-Análise Automática via Valve CDN -->
+<div class="card rounded-xl p-4 mb-4 flex flex-wrap items-center justify-between gap-3 border-emerald-500/30">
+  <div>
+    <div class="text-sm font-bold text-white flex items-center gap-2">
+      <span class="inline-block w-2 h-2 rounded-full {% if auto_watcher.active %}bg-emerald-400{% else %}bg-slate-500{% endif %}"></span>
+      Auto-Análise Automática (Valve CDN + .dem local)
+    </div>
+    <div class="text-xs text-slate-400 mt-0.5">
+      Checa a cada <strong class="text-slate-200">{{ auto_watcher.interval_sec }}s</strong> · Último check: <strong class="text-slate-200">{{ auto_watcher.last_check_at or 'iniciando...' }}</strong>
+      {% if auto_watcher.last_analyzed %}
+      · Última auto-análise: <a href="/relatorio/{{ auto_watcher.last_analyzed.match_id }}" class="text-emerald-300 hover:underline font-semibold">{{ auto_watcher.last_analyzed.hero_name }} (#{{ auto_watcher.last_analyzed.match_id }} às {{ auto_watcher.last_analyzed.at }})</a>
+      {% endif %}
+      {% if auto_watcher.waiting_replay %}
+      · <span class="text-amber-300">Aguardando replay na Valve: {{ auto_watcher.waiting_replay | join(', ') }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <form action="/auto-watcher/checar" method="post" onsubmit="this.querySelector('button').innerText='Verificando CDN...'; this.querySelector('button').disabled=true;">
+    <button type="submit" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer">
+      ⚡ Checar novas partidas agora
+    </button>
+  </form>
+</div>
+
 <!-- Analisar por ID -->
 <div class="card rounded-xl p-5 mb-6">
   <h2 class="text-base font-semibold text-white mb-3">Analisar partida por ID ou link (OpenDota / Dotabuff / STRATZ / .dem local)</h2>

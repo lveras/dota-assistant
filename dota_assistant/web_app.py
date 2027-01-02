@@ -24,8 +24,10 @@ from .kb_engine import load_coach_personas
 from .kb_sync import get_sync_status, sync_kb_from_forks_and_upstream
 from .opendota import OpenDotaClient
 from .replay_ingestor import (
+    get_auto_watcher_status,
     ingest_and_clean_local_replays,
     list_pending_dem_files,
+    poll_and_analyze_new_matches,
     start_background_replay_watcher,
 )
 
@@ -181,6 +183,7 @@ def dashboard(request: Request, erro: Optional[str] = None, info: Optional[str] 
     deleted_stats = get_deleted_replays_stats()
     kb_sync = get_sync_status()
     personas = load_coach_personas()
+    auto_watcher = get_auto_watcher_status()
 
     return templates.TemplateResponse(
         request,
@@ -197,6 +200,7 @@ def dashboard(request: Request, erro: Optional[str] = None, info: Optional[str] 
             "deleted_stats": deleted_stats,
             "kb_sync": kb_sync,
             "personas": personas,
+            "auto_watcher": auto_watcher,
             "erro": erro,
             "info": info,
         },
@@ -210,6 +214,25 @@ def processar_replays_locais():
         f"{res['processed']} replay(s) analisado(s) e salvo(s) no banco; "
         f"{res['deleted']} arquivo(s) .dem removido(s) ({res['freed_mb']} MB liberados)."
     )
+    return RedirectResponse(url=f"/?info={msg}", status_code=303)
+
+
+@app.get("/api/auto-watcher/status")
+def api_auto_watcher_status():
+    return JSONResponse(get_auto_watcher_status())
+
+
+@app.post("/auto-watcher/checar")
+def auto_watcher_checar_agora():
+    res = poll_and_analyze_new_matches(run_full_analysis, use_llm=False)
+    if res["analyzed"]:
+        nomes = ", ".join(f"{x['hero_name']} (#{x['match_id']})" for x in res["analyzed"])
+        msg = f"Auto-Análise CDN: {len(res['analyzed'])} nova(s) partida(s) analisada(s) — {nomes}."
+    elif res["waiting_replay"]:
+        ids = ", ".join(f"#{m}" for m in res["waiting_replay"])
+        msg = f"Aguardando replay ficar disponível no CDN da Valve para: {ids} (nova tentativa automática em 60s)."
+    else:
+        msg = "Nenhuma partida nova pendente nas últimas 12h."
     return RedirectResponse(url=f"/?info={msg}", status_code=303)
 
 

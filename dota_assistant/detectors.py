@@ -1625,13 +1625,14 @@ def analyze_match_telemetry(
 
             if not won:
                 # PARCELA DE CULPA NA DERROTA
-                # Mortes: suportes sofrem foco maior (limiar 9), cores têm limiar mais rígido (5)
-                death_thresh = 9 if pos in (4, 5) else 5
-                blame = (eff_err * 0.95) + (max(0, m["deaths"] - death_thresh) * 3.8)
-                if pos <= 3 and m["deaths"] >= 10:
-                    blame += (m["deaths"] - 9) * 3.2
-                elif pos in (4, 5) and m["deaths"] >= 15:
-                    blame += (m["deaths"] - 14) * 2.5
+                # Mortes ajustadas por duração e função (em jogo de 50+ min, 10 mortes de Mid que movimentou o mapa não é feed)
+                dur_bonus_deaths = max(0, (duration - 1800) // 900)
+                death_thresh = (7 if pos in (4, 5) else 6) + dur_bonus_deaths
+                blame = (eff_err * 0.95) + (max(0, m["deaths"] - death_thresh) * 3.2)
+                if pos <= 3 and m["deaths"] >= 11 + dur_bonus_deaths:
+                    blame += (m["deaths"] - (10 + dur_bonus_deaths)) * 2.8
+                elif pos in (4, 5) and m["deaths"] >= 14 + dur_bonus_deaths:
+                    blame += (m["deaths"] - (13 + dur_bonus_deaths)) * 2.5
 
                 # Cobrança realista por função (pune omissão/AFK e itemização grief!)
                 if pos <= 3:
@@ -1667,16 +1668,16 @@ def analyze_match_telemetry(
                 mitigation = (
                     (hd_s * 34.0)
                     + (td_s * 26.0)
-                    + (kp * 16.0)
+                    + (kp * 18.0)
                     + min(22.0, kda_r * 4.5)
-                    + min(10.0, m["positive_score"] * 0.35)
+                    + min(22.0, m["positive_score"] * 0.42)
                 )
                 if pos in (4, 5):
                     obs_mit = min(10.0, m["obs_placed"] * 0.85)
                     if m.get("has_grief_sup_item") or m.get("sup_greedy_farm"):
                         obs_mit *= 0.35
                     mitigation += obs_mit
-                min_floor = 10.0 + (eff_err * 0.22)
+                min_floor = 8.0 + (eff_err * 0.12)
                 raw_shares.append(max(min_floor, blame - mitigation))
             else:
                 # IMPORTÂNCIA / PESO NA VITÓRIA

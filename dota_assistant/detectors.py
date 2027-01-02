@@ -1490,6 +1490,7 @@ def analyze_match_telemetry(
     # -------------------------------------------------------------------------
     team_analysis: List[Dict[str, Any]] = []
     team_verdict: Optional[Dict[str, Any]] = None
+    role_duels: Optional[Dict[str, Any]] = None
 
     if include_team:
         pos_map = assign_team_positions(allies)
@@ -1786,6 +1787,151 @@ def analyze_match_telemetry(
             "my_impact_reason": me_member["impact_reason"] if me_member else "",
         }
 
+        # ---------------------------------------------------------------------
+        # DUELO DIRETO POR FUNÇÃO (ROLE DIFF: Pos 1 vs Pos 1 ... Pos 5 vs Pos 5)
+        # Fórmula 100% simétrica entre seu time e o time inimigo.
+        # ---------------------------------------------------------------------
+        if len(allies) == 5 and len(enemies) == 5:
+            enemy_pos_map = assign_team_positions(enemies)
+            ally_by_pos: Dict[int, Dict[str, Any]] = {}
+            for pl in allies:
+                sl = int(pl.get("player_slot", -1))
+                p_num = position if sl == target_slot else pos_map.get(sl, 5)
+                if p_num not in ally_by_pos:
+                    ally_by_pos[p_num] = pl
+            enemy_by_pos: Dict[int, Dict[str, Any]] = {}
+            for pl in enemies:
+                sl = int(pl.get("player_slot", -1))
+                p_num = enemy_pos_map.get(sl, 5)
+                if p_num not in enemy_by_pos:
+                    enemy_by_pos[p_num] = pl
+
+            a_tk = max(1, sum(int(p.get("kills") or 0) for p in allies))
+            a_thd = max(1, sum(int(p.get("hero_damage") or 0) for p in allies))
+            a_ttd = max(1, sum(int(p.get("tower_damage") or 0) for p in allies))
+            e_tk = max(1, sum(int(p.get("kills") or 0) for p in enemies))
+            e_thd = max(1, sum(int(p.get("hero_damage") or 0) for p in enemies))
+            e_ttd = max(1, sum(int(p.get("tower_damage") or 0) for p in enemies))
+
+            _duel_save_keys = {"glimmer_cape", "force_staff", "ghost", "pavise", "solar_crest", "aeon_disk", "euls", "cyclone", "mekansm", "guardian_greaves", "lotus_orb", "pipe", "crimson_guard", "spirit_vessel"}
+            _dur_bonus = max(0, (duration - 1800) // 900)
+
+            def _duel_profile(pl: Dict[str, Any], pos_n: int, tk: int, thd: int, ttd: int, is_ally_side: bool) -> Dict[str, Any]:
+                hid = int(pl.get("hero_id") or 0)
+                hname = heroes_map.get(hid, {}).get("localized_name") or f"Hero {hid}"
+                k = int(pl.get("kills") or 0)
+                d = int(pl.get("deaths") or 0)
+                a = int(pl.get("assists") or 0)
+                gpm_v = int(pl.get("gold_per_min") or 0)
+                hd = int(pl.get("hero_damage") or 0)
+                td = int(pl.get("tower_damage") or 0)
+                obs = int(pl.get("obs_placed") or len(pl.get("obs_log") or []))
+                sen = int(pl.get("sen_placed") or len(pl.get("sen_log") or []))
+                kp_v = (k + a) / tk
+                hds = hd / thd
+                tds = td / ttd
+                kda_v = (k + 0.7 * a) / max(1, d)
+                plog = pl.get("purchase_log") or []
+                pkeys = {it.get("key", "") for it in plog}
+                grief_sup = (pos_n in (4, 5)) and bool(pkeys & {"bfury", "radiance", "hand_of_midas", "rapier"})
+                no_regen = (
+                    pos_n in (4, 5)
+                    and bool(plog)
+                    and duration >= 900
+                    and not any(it.get("key", "") in {"tango", "flask", "blood_grenade"} and int(it.get("time", 9999)) <= 180 for it in plog)
+                )
+                no_save25 = (
+                    pos_n in (4, 5)
+                    and bool(plog)
+                    and duration >= 1800
+                    and not any(it.get("key", "") in _duel_save_keys and int(it.get("time", 9999)) <= 1500 for it in plog)
+                )
+
+                if pos_n == 1:
+                    sc = min(30.0, gpm_v / 24.0) + (hds * 55.0) + (tds * 32.0) + (kp_v * 18.0) + min(20.0, kda_v * 3.8) - max(0, d - (5 + _dur_bonus)) * 2.8
+                elif pos_n == 2:
+                    sc = min(26.0, gpm_v / 24.0) + (hds * 60.0) + (kp_v * 26.0) + (tds * 22.0) + min(20.0, kda_v * 3.8) - max(0, d - (6 + _dur_bonus)) * 2.6
+                elif pos_n == 3:
+                    sc = min(22.0, gpm_v / 24.0) + (kp_v * 34.0) + (hds * 48.0) + (tds * 24.0) + min(18.0, kda_v * 3.5) - max(0, d - (6 + _dur_bonus)) * 2.5
+                    if duration >= 1500 and kp_v < 0.38 and hds < 0.14:
+                        sc -= 18.0
+                else:
+                    sc = (kp_v * 46.0) + min(20.0, obs * 1.35 + sen * 0.45) + (hds * 30.0) + min(16.0, kda_v * 3.2) - max(0, d - (8 + _dur_bonus)) * 2.1
+                    if grief_sup:
+                        sc -= 18.0
+                    if no_regen:
+                        sc -= 8.0
+                    if no_save25:
+                        sc -= 8.0
+
+                return {
+                    "hero_name": hname,
+                    "is_me": is_ally_side and (int(pl.get("player_slot", -1)) == target_slot),
+                    "kda": f"{k}/{d}/{a}",
+                    "gpm": gpm_v,
+                    "hero_damage": hd,
+                    "tower_damage": td,
+                    "kp_pct": int(round(kp_v * 100)),
+                    "hd_pct": int(round(hds * 100)),
+                    "obs": obs,
+                    "sen": sen,
+                    "score": round(max(0.0, sc), 1),
+                    "flags": [lbl for cond, lbl in ((grief_sup, "build grief"), (no_regen, "0 regen"), (no_save25, "0 save 25m")) if cond],
+                }
+
+            role_names = {1: "Carry", 2: "Mid", 3: "Offlane", 4: "Soft Sup", 5: "Hard Sup"}
+            diff_names = {1: "Carry Diff", 2: "Mid Diff", 3: "Off Diff", 4: "Sup 4 Diff", 5: "Sup 5 Diff"}
+            duels_list: List[Dict[str, Any]] = []
+
+            for p_num in (1, 2, 3, 4, 5):
+                ap = ally_by_pos.get(p_num)
+                ep = enemy_by_pos.get(p_num)
+                if not ap or not ep:
+                    continue
+                a_prof = _duel_profile(ap, p_num, a_tk, a_thd, a_ttd, True)
+                e_prof = _duel_profile(ep, p_num, e_tk, e_thd, e_ttd, False)
+                diff = round(a_prof["score"] - e_prof["score"], 1)
+                abs_d = abs(diff)
+                winner = "ally" if diff >= 4.0 else ("enemy" if diff <= -4.0 else "even")
+                mag = "ESMAGADOR" if abs_d >= 18.0 else ("CLARO" if abs_d >= 9.0 else ("LEVE" if abs_d >= 4.0 else "EMPATE"))
+                if p_num <= 3:
+                    summary = (
+                        f"{a_prof['gpm']} vs {e_prof['gpm']} GPM · "
+                        f"{a_prof['hero_damage']//1000}k vs {e_prof['hero_damage']//1000}k dano · "
+                        f"{a_prof['kp_pct']}% vs {e_prof['kp_pct']}% KP"
+                    )
+                else:
+                    a_fl = f" ({', '.join(a_prof['flags'])})" if a_prof["flags"] else ""
+                    e_fl = f" ({', '.join(e_prof['flags'])})" if e_prof["flags"] else ""
+                    summary = (
+                        f"{a_prof['kp_pct']}% vs {e_prof['kp_pct']}% KP · "
+                        f"{a_prof['obs']} vs {e_prof['obs']} obs · "
+                        f"{a_prof['hero_damage']//1000}k vs {e_prof['hero_damage']//1000}k dano{a_fl}{e_fl}"
+                    )
+                duels_list.append(
+                    {
+                        "position": p_num,
+                        "role_name": role_names[p_num],
+                        "diff_label": diff_names[p_num],
+                        "ally": a_prof,
+                        "enemy": e_prof,
+                        "diff": diff,
+                        "abs_diff": round(abs_d, 1),
+                        "winner": winner,
+                        "magnitude": mag,
+                        "summary": summary,
+                    }
+                )
+
+            if duels_list:
+                biggest = max(duels_list, key=lambda d: d["abs_diff"])
+                my_d = next((d for d in duels_list if d["ally"]["is_me"]), None)
+                role_duels = {
+                    "duels": duels_list,
+                    "biggest_diff": biggest,
+                    "my_duel": my_d,
+                }
+
     return {
         "match_id": int(match["match_id"]),
         "game_mode": int(match.get("game_mode") or 0),
@@ -1855,4 +2001,5 @@ def analyze_match_telemetry(
         "triggered_rules": triggered_rules,
         "team_analysis": team_analysis,
         "team_verdict": team_verdict,
+        "role_duels": role_duels,
     }

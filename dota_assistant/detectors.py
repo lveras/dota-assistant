@@ -1175,7 +1175,29 @@ def analyze_match_telemetry(
                 }
             )
         purchased_keys = {it.get("key", "") for it in purchase_log}
-        has_save_item = bool(purchased_keys & {"glimmer_cape", "force_staff", "ghost", "pavise", "solar_crest", "aeon_disk", "euls", "cyclone", "mekansm", "guardian_greaves", "lotus_orb", "pipe", "crimson_guard"})
+        save_item_keys = {"glimmer_cape", "force_staff", "ghost", "pavise", "solar_crest", "aeon_disk", "euls", "cyclone", "mekansm", "guardian_greaves", "lotus_orb", "pipe", "crimson_guard", "spirit_vessel"}
+        has_save_item = bool(purchased_keys & save_item_keys)
+        has_save_before_25 = any(
+            it.get("key", "") in save_item_keys and int(it.get("time", 9999)) <= 1500
+            for it in purchase_log
+        )
+        # Checa regen/utilidade real na lane até 3:00 (0 tango, 0 salve, 0 blood grenade = abandonou o core!)
+        early_buys_3m = {it.get("key", "") for it in purchase_log if int(it.get("time", 9999)) <= 180}
+        has_lane_regen = bool(early_buys_3m & {"tango", "flask", "blood_grenade"})
+        if duration >= 900 and purchase_log and not has_lane_regen:
+            add_rule("PS-005")
+            detected_plays.append(
+                {
+                    "time": 180,
+                    "time_str": "3:00",
+                    "verdict": "erro",
+                    "impact": "pesou",
+                    "phase": "0 a 10 min",
+                    "rule_id": "PS-005",
+                    "headline": f"Suporte sem regen/utilidade na lane como Pos {position} (0 Tango, 0 Salve, 0 Granada)",
+                    "facts": f"Até os 3:00 como Pos {position}, não comprou Tango, Healing Salve nem Blood Grenade para sustentar a lane do seu core.",
+                }
+            )
         if int(player.get("deaths") or 0) >= 10 and not has_save_item:
             add_rule("PS-003")
             detected_plays.append(
@@ -1190,14 +1212,14 @@ def analyze_match_telemetry(
                     "facts": f"Morreu {int(player.get('deaths') or 0)} vezes sem fechar Glimmer, Force Staff, Ghost Scepter ou Pavise.",
                 }
             )
-        # Itemização de farm/grief como suporte (ex.: Riki Pos 4 de Battle Fury)
+        # Itemização de farm/grief como suporte (ex.: Riki Pos 4 de Battle Fury, Ogre Pos 5 rushando Midas!)
         greedy_sup_items = {
             "bfury": "Battle Fury",
             "radiance": "Radiance",
+            "hand_of_midas": "Hand of Midas",
             "greater_crit": "Daedalus",
             "mjollnir": "Mjollnir",
             "desolator": "Desolator",
-            "hand_of_midas": "Hand of Midas",
             "rapier": "Divine Rapier",
         }
         bought_greedy = [
@@ -1205,7 +1227,7 @@ def analyze_match_telemetry(
             for it in purchase_log
             if it.get("key", "") in greedy_sup_items
         ]
-        if bought_greedy and (not has_save_item or any(k in ("bfury", "radiance") for _, k, _ in bought_greedy)):
+        if bought_greedy and (not has_save_before_25 or any(k in ("bfury", "radiance", "hand_of_midas") for _, k, _ in bought_greedy)):
             gt, gk, gname = bought_greedy[0]
             add_rule("PS-004")
             detected_plays.append(
@@ -1213,11 +1235,25 @@ def analyze_match_telemetry(
                     "time": max(600, gt),
                     "time_str": fmt_time(max(600, gt)),
                     "verdict": "erro",
-                    "impact": "pesou muito" if gk in ("bfury", "radiance") else "pesou",
+                    "impact": "pesou muito" if gk in ("bfury", "radiance", "hand_of_midas") else "pesou",
                     "phase": "25 min ou mais" if gt >= 1500 else "10 a 25 min",
                     "rule_id": "PS-004",
-                    "headline": f"Itemização de farm/grief como Pos {position} (comprou {gname})",
-                    "facts": f"Como suporte Pos {position}, gastou ouro em {gname} ({fmt_time(gt)}) em vez de itens de utilidade/save para o time.",
+                    "headline": f"Itemização de farm/grief como Pos {position} (comprou {gname} aos {fmt_time(gt)})",
+                    "facts": f"Como suporte Pos {position}, gastou ouro em {gname} ({fmt_time(gt)}) em vez de priorizar itens de save/utilidade para os cores.",
+                }
+            )
+        if duration >= 1800 and purchase_log and not has_save_before_25:
+            add_rule("PS-004")
+            detected_plays.append(
+                {
+                    "time": 1500,
+                    "time_str": "25:00",
+                    "verdict": "erro",
+                    "impact": "pesou",
+                    "phase": "10 a 25 min",
+                    "rule_id": "PS-004",
+                    "headline": f"0 itens de save/utilidade até 25:00 como Pos {position}",
+                    "facts": f"Chegou aos 25:00 como Pos {position} sem fechar Glimmer, Force Staff, Pavise, Solar Crest, Lotus, Mekansm ou Vessel para proteger os cores.",
                 }
             )
 
@@ -1513,9 +1549,24 @@ def analyze_match_telemetry(
                 1,
             )
 
-            # Checa itemização de grief/farm em suporte para ponderar na culpa
-            ally_pkeys = {it.get("key", "") for it in (ally.get("purchase_log") or [])}
-            has_grief_sup_item = (a_pos in (4, 5)) and bool(ally_pkeys & {"bfury", "radiance", "rapier"})
+            # Checa itemização de grief/farm, falta de regen na lane e falta de save até 25 min em suporte
+            ally_plog = ally.get("purchase_log") or []
+            ally_pkeys = {it.get("key", "") for it in ally_plog}
+            _save_keys = {"glimmer_cape", "force_staff", "ghost", "pavise", "solar_crest", "aeon_disk", "euls", "cyclone", "mekansm", "guardian_greaves", "lotus_orb", "pipe", "crimson_guard", "spirit_vessel"}
+            has_grief_sup_item = (a_pos in (4, 5)) and bool(ally_pkeys & {"bfury", "radiance", "hand_of_midas", "rapier"})
+            sup_no_lane_regen = (
+                a_pos in (4, 5)
+                and bool(ally_plog)
+                and duration >= 900
+                and not any(it.get("key", "") in {"tango", "flask", "blood_grenade"} and int(it.get("time", 9999)) <= 180 for it in ally_plog)
+            )
+            sup_no_save_25m = (
+                a_pos in (4, 5)
+                and bool(ally_plog)
+                and duration >= 1800
+                and not any(it.get("key", "") in _save_keys and int(it.get("time", 9999)) <= 1500 for it in ally_plog)
+            )
+            sup_greedy_farm = (a_pos == 5 and int(ally.get("last_hits") or 0) >= 120 and sup_no_save_25m)
 
             erros_list = [p for p in a_tel["detected_plays"] if p["verdict"] == "erro"]
             acertos_list = [p for p in a_tel["detected_plays"] if p["verdict"] == "acerto"]
@@ -1536,6 +1587,9 @@ def analyze_match_telemetry(
                     "tower_damage": a_tel["tower_damage"],
                     "obs_placed": a_tel["obs_placed"],
                     "has_grief_sup_item": has_grief_sup_item,
+                    "sup_no_lane_regen": sup_no_lane_regen,
+                    "sup_no_save_25m": sup_no_save_25m,
+                    "sup_greedy_farm": sup_greedy_farm,
                     "overall_bracket": a_tel["overall_bracket"],
                     "overall_tier": a_tel["overall_tier"],
                     "pillars": a_tel["pillars"],
@@ -1596,14 +1650,20 @@ def analyze_match_telemetry(
                         blame += (1.6 - kda_r) * 15.0
                 else:
                     if m.get("has_grief_sup_item"):
-                        blame += 32.0
+                        blame += 34.0
+                    if m.get("sup_no_lane_regen"):
+                        blame += 16.0
+                    if m.get("sup_no_save_25m"):
+                        blame += 16.0
+                    if m.get("sup_greedy_farm"):
+                        blame += 14.0
                     if duration >= 1800 and m["obs_placed"] < 5:
                         blame += (5 - m["obs_placed"]) * 3.5
                     if kp < 0.42:
                         blame += (0.42 - kp) * 55.0
 
                 # Desconto forte e justo para quem realmente carregou/segurou o jogo (ex.: Weaver 24/6/6, 83% torres)
-                # Sem passar a mão pela cabeça: 25% dos erros efetivos não são anulados pelo desconto
+                # Sem passar a mão pela cabeça: 22% dos erros efetivos não são anulados pelo desconto
                 mitigation = (
                     (hd_s * 34.0)
                     + (td_s * 26.0)
@@ -1612,7 +1672,10 @@ def analyze_match_telemetry(
                     + min(10.0, m["positive_score"] * 0.35)
                 )
                 if pos in (4, 5):
-                    mitigation += min(10.0, m["obs_placed"] * 0.85)
+                    obs_mit = min(10.0, m["obs_placed"] * 0.85)
+                    if m.get("has_grief_sup_item") or m.get("sup_greedy_farm"):
+                        obs_mit *= 0.35
+                    mitigation += obs_mit
                 min_floor = 10.0 + (eff_err * 0.22)
                 raw_shares.append(max(min_floor, blame - mitigation))
             else:
@@ -1646,6 +1709,10 @@ def analyze_match_telemetry(
                 parts = []
                 if m.get("has_grief_sup_item"):
                     parts.append(f"itemização de farm/grief como Pos {m['position']}")
+                if m.get("sup_no_lane_regen"):
+                    parts.append("0 regen/granada na lane")
+                if m.get("sup_no_save_25m"):
+                    parts.append("0 save até 25 min")
                 if m["position"] <= 3 and kp_pct < 38 and duration >= 1500:
                     parts.append(f"omisso/AFK ({kp_pct}% participação)")
                 if m["position"] <= 3 and hd_pct < 16:

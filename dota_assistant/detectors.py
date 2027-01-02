@@ -1175,7 +1175,7 @@ def analyze_match_telemetry(
                 }
             )
         purchased_keys = {it.get("key", "") for it in purchase_log}
-        has_save_item = bool(purchased_keys & {"glimmer_cape", "force_staff", "ghost", "pavise", "solar_crest", "aeon_disk", "euls", "cyclone"})
+        has_save_item = bool(purchased_keys & {"glimmer_cape", "force_staff", "ghost", "pavise", "solar_crest", "aeon_disk", "euls", "cyclone", "mekansm", "guardian_greaves", "lotus_orb", "pipe", "crimson_guard"})
         if int(player.get("deaths") or 0) >= 10 and not has_save_item:
             add_rule("PS-003")
             detected_plays.append(
@@ -1188,6 +1188,88 @@ def analyze_match_telemetry(
                     "rule_id": "PS-003",
                     "headline": f"Muitas mortes como Pos {position} ({int(player.get('deaths') or 0)} mortes) sem item de save",
                     "facts": f"Morreu {int(player.get('deaths') or 0)} vezes sem fechar Glimmer, Force Staff, Ghost Scepter ou Pavise.",
+                }
+            )
+        # Itemização de farm/grief como suporte (ex.: Riki Pos 4 de Battle Fury)
+        greedy_sup_items = {
+            "bfury": "Battle Fury",
+            "radiance": "Radiance",
+            "greater_crit": "Daedalus",
+            "mjollnir": "Mjollnir",
+            "desolator": "Desolator",
+            "hand_of_midas": "Hand of Midas",
+            "rapier": "Divine Rapier",
+        }
+        bought_greedy = [
+            (int(it.get("time", 0)), it.get("key", ""), greedy_sup_items[it.get("key", "")])
+            for it in purchase_log
+            if it.get("key", "") in greedy_sup_items
+        ]
+        if bought_greedy and (not has_save_item or any(k in ("bfury", "radiance") for _, k, _ in bought_greedy)):
+            gt, gk, gname = bought_greedy[0]
+            add_rule("PS-004")
+            detected_plays.append(
+                {
+                    "time": max(600, gt),
+                    "time_str": fmt_time(max(600, gt)),
+                    "verdict": "erro",
+                    "impact": "pesou muito" if gk in ("bfury", "radiance") else "pesou",
+                    "phase": "25 min ou mais" if gt >= 1500 else "10 a 25 min",
+                    "rule_id": "PS-004",
+                    "headline": f"Itemização de farm/grief como Pos {position} (comprou {gname})",
+                    "facts": f"Como suporte Pos {position}, gastou ouro em {gname} ({fmt_time(gt)}) em vez de itens de utilidade/save para o time.",
+                }
+            )
+
+    # 9b. Detector de Omissão / AFK-farm para Cores (Pos 1–3) — evita premiar jogador que não participa do jogo!
+    if position in (1, 2, 3) and duration >= 1500:
+        _team_k = max(1, sum(int(p.get("kills") or 0) for p in allies))
+        _team_hd = max(1, sum(int(p.get("hero_damage") or 0) for p in allies))
+        _kp = (int(player.get("kills") or 0) + int(player.get("assists") or 0)) / _team_k
+        _hds = int(player.get("hero_damage") or 0) / _team_hd
+        if position in (2, 3) and _kp < 0.38 and _hds < 0.14:
+            add_rule("PC-001")
+            detected_plays.append(
+                {
+                    "time": max(900, duration // 2),
+                    "time_str": fmt_time(max(900, duration // 2)),
+                    "verdict": "erro",
+                    "impact": "pesou muito",
+                    "phase": "10 a 25 min",
+                    "rule_id": "PC-001",
+                    "headline": f"Omissão / AFK-farm como Pos {position} ({int(round(_kp * 100))}% participação · {int(round(_hds * 100))}% dano)",
+                    "facts": (
+                        f"Em {fmt_time(duration)} como Pos {position}, participou de apenas {int(round(_kp * 100))}% dos abates "
+                        f"e causou só {int(round(_hds * 100))}% do dano do time, deixando o time jogar em desvantagem numérica."
+                    ),
+                }
+            )
+        elif position in (2, 3) and _hds < 0.13:
+            add_rule("PC-001")
+            detected_plays.append(
+                {
+                    "time": max(900, duration // 2),
+                    "time_str": fmt_time(max(900, duration // 2)),
+                    "verdict": "erro",
+                    "impact": "pesou",
+                    "phase": "25 min ou mais" if duration >= 1800 else "10 a 25 min",
+                    "rule_id": "PC-001",
+                    "headline": f"Baixíssimo impacto como Pos {position} (apenas {int(round(_hds * 100))}% do dano do time)",
+                    "facts": f"Terminou {fmt_time(duration)} com apenas {int(round(_hds * 100))}% do dano em heróis do time para um Pos {position}.",
+                }
+            )
+        elif position == 2 and int(player.get("kills") or 0) <= 5 and int(player.get("deaths") or 0) >= 9 and _hds < 0.18:
+            add_rule("PC-001")
+            detected_plays.append(
+                {
+                    "time": max(900, duration // 2),
+                    "time_str": fmt_time(max(900, duration // 2)),
+                    "verdict": "erro",
+                    "impact": "pesou",
+                    "phase": "25 min ou mais",
+                    "rule_id": "PC-001",
+                    "headline": f"Mid sem impacto na partida ({int(player.get('kills') or 0)}/{int(player.get('deaths') or 0)}/{int(player.get('assists') or 0)})",
+                    "facts": f"Como Pos 2 (Mid), teve apenas {int(player.get('kills') or 0)} abates, {int(player.get('deaths') or 0)} mortes e {int(round(_hds * 100))}% do dano do time.",
                 }
             )
 
@@ -1431,6 +1513,10 @@ def analyze_match_telemetry(
                 1,
             )
 
+            # Checa itemização de grief/farm em suporte para ponderar na culpa
+            ally_pkeys = {it.get("key", "") for it in (ally.get("purchase_log") or [])}
+            has_grief_sup_item = (a_pos in (4, 5)) and bool(ally_pkeys & {"bfury", "radiance", "rapier"})
+
             erros_list = [p for p in a_tel["detected_plays"] if p["verdict"] == "erro"]
             acertos_list = [p for p in a_tel["detected_plays"] if p["verdict"] == "acerto"]
             # Ordena erros do mais grave pro mais leve
@@ -1449,6 +1535,7 @@ def analyze_match_telemetry(
                     "hero_damage": a_tel["hero_damage"],
                     "tower_damage": a_tel["tower_damage"],
                     "obs_placed": a_tel["obs_placed"],
+                    "has_grief_sup_item": has_grief_sup_item,
                     "overall_bracket": a_tel["overall_bracket"],
                     "overall_tier": a_tel["overall_tier"],
                     "pillars": a_tel["pillars"],
@@ -1461,15 +1548,12 @@ def analyze_match_telemetry(
                 }
             )
 
-        # Ordena do MELHOR (1º) ao PIOR (5º)
-        team_analysis.sort(key=lambda x: x["perf_score"], reverse=True)
-        for idx, member in enumerate(team_analysis, start=1):
-            member["rank"] = idx
-
         # ---------------------------------------------------------------------
         # CÁLCULO REALISTA (100% SEM PASSAR A MÃO NA CABEÇA):
         # - Se DERROTA: Parcela de Culpa na Derrota (%) — soma exata = 100.0%
+        #   (#1 MELHOR = menor culpa %; #5 PIOR = maior culpa %)
         # - Se VITÓRIA: Importância / Peso na Vitória (%) — soma exata = 100.0%
+        #   (#1 MELHOR = maior importância %; #5 PIOR = menor importância %)
         # ---------------------------------------------------------------------
         team_kills_total = max(1, sum(m["kills"] for m in team_analysis))
         team_hd_total = max(1, sum(m["hero_damage"] for m in team_analysis))
@@ -1482,39 +1566,66 @@ def analyze_match_telemetry(
             td_s = m["tower_damage"] / team_td_total
             kda_r = (m["kills"] + 0.7 * m["assists"]) / max(1, m["deaths"])
             pos = m["position"]
+            # Diminishing returns acima de 60 pts para não punir Pos 1 por ter mais detectores que Pos 2/3
+            eff_err = min(60.0, float(m["error_score"])) + max(0.0, float(m["error_score"]) - 60.0) * 0.35
 
             if not won:
                 # PARCELA DE CULPA NA DERROTA
-                blame = (m["error_score"] * 1.45) + (max(0, m["deaths"] - 4) * 3.0)
-                if m["deaths"] >= 12:
-                    blame += (m["deaths"] - 11) * 2.5
-                # Cobrança realista por função
+                # Mortes: suportes sofrem foco maior (limiar 9), cores têm limiar mais rígido (5)
+                death_thresh = 9 if pos in (4, 5) else 5
+                blame = (eff_err * 0.95) + (max(0, m["deaths"] - death_thresh) * 3.8)
+                if pos <= 3 and m["deaths"] >= 10:
+                    blame += (m["deaths"] - 9) * 3.2
+                elif pos in (4, 5) and m["deaths"] >= 15:
+                    blame += (m["deaths"] - 14) * 2.5
+
+                # Cobrança realista por função (pune omissão/AFK e itemização grief!)
                 if pos <= 3:
-                    if hd_s < 0.16:
-                        blame += (0.16 - hd_s) * 85.0
+                    if kp < 0.42 and duration >= 1500:
+                        blame += (0.42 - kp) * 145.0
+                    if hd_s < 0.18:
+                        blame += (0.18 - hd_s) * 190.0
                     if duration >= 1800 and pos in (1, 3) and m["tower_damage"] < 1200:
-                        blame += 7.0
-                    if pos in (1, 2) and m["gpm"] < 440:
-                        blame += (440 - m["gpm"]) * 0.05
-                    elif pos == 3 and m["gpm"] < 380:
-                        blame += (380 - m["gpm"]) * 0.05
+                        blame += 9.0
+                    if duration >= 1800:
+                        if pos in (1, 2) and m["gpm"] < 480:
+                            blame += (480 - m["gpm"]) * 0.12
+                        elif pos == 3 and m["gpm"] < 430:
+                            blame += (430 - m["gpm"]) * 0.14
+                    if kda_r < 1.6:
+                        blame += (1.6 - kda_r) * 15.0
                 else:
+                    if m.get("has_grief_sup_item"):
+                        blame += 32.0
                     if duration >= 1800 and m["obs_placed"] < 5:
-                        blame += (5 - m["obs_placed"]) * 2.5
-                    if kp < 0.40:
-                        blame += (0.40 - kp) * 35.0
-                # Desconto proporcional para quem realmente tentou segurar o jogo
-                mitigation = (hd_s * 16.0) + (td_s * 14.0) + min(12.0, m["positive_score"] * 0.45)
+                        blame += (5 - m["obs_placed"]) * 3.5
+                    if kp < 0.42:
+                        blame += (0.42 - kp) * 55.0
+
+                # Desconto forte e justo para quem realmente carregou/segurou o jogo (ex.: Weaver 24/6/6, 83% torres)
+                # Sem passar a mão pela cabeça: 25% dos erros efetivos não são anulados pelo desconto
+                mitigation = (
+                    (hd_s * 34.0)
+                    + (td_s * 26.0)
+                    + (kp * 16.0)
+                    + min(22.0, kda_r * 4.5)
+                    + min(10.0, m["positive_score"] * 0.35)
+                )
                 if pos in (4, 5):
-                    mitigation += min(6.0, m["obs_placed"] * 0.5)
-                raw_shares.append(max(3.0, blame - mitigation))
+                    mitigation += min(10.0, m["obs_placed"] * 0.85)
+                min_floor = 10.0 + (eff_err * 0.22)
+                raw_shares.append(max(min_floor, blame - mitigation))
             else:
                 # IMPORTÂNCIA / PESO NA VITÓRIA
                 carry = (hd_s * 34.0) + (td_s * 24.0) + (kp * 22.0) + min(18.0, kda_r * 2.4) + min(18.0, m["positive_score"] * 0.75)
                 if pos in (4, 5):
                     carry += min(12.0, m["obs_placed"] * 0.9) + (kp * 10.0)
-                # Sem passar pano na vitória: erros graves e excesso de mortes reduzem o peso real na vitória
-                penalty = (m["error_score"] * 0.42) + (max(0, m["deaths"] - 5) * 1.4)
+                # Sem passar pano na vitória: erros graves, omissão e excesso de mortes reduzem o peso real na vitória
+                penalty = (eff_err * 0.42) + (max(0, m["deaths"] - 5) * 1.4)
+                if pos <= 3 and kp < 0.35 and duration >= 1500:
+                    penalty += (0.35 - kp) * 40.0
+                if m.get("has_grief_sup_item"):
+                    penalty += 12.0
                 raw_shares.append(max(4.0, carry - penalty))
 
         total_raw = sum(raw_shares) or 1.0
@@ -1533,14 +1644,16 @@ def analyze_match_telemetry(
             m["impact_mode"] = "vitória" if won else "derrota"
             if not won:
                 parts = []
-                if m["severity_counts"]["CRÍTICO"] > 0:
-                    parts.append(f"{m['severity_counts']['CRÍTICO']} erro(s) crítico(s)")
-                if m["error_score"] >= 35:
-                    parts.append(f"{m['error_score']} pts de erro")
-                if m["deaths"] >= 10:
-                    parts.append(f"{m['deaths']} mortes")
+                if m.get("has_grief_sup_item"):
+                    parts.append(f"itemização de farm/grief como Pos {m['position']}")
+                if m["position"] <= 3 and kp_pct < 38 and duration >= 1500:
+                    parts.append(f"omisso/AFK ({kp_pct}% participação)")
                 if m["position"] <= 3 and hd_pct < 16:
                     parts.append(f"só {hd_pct}% do dano do time como Pos {m['position']}")
+                if m["severity_counts"]["CRÍTICO"] > 0:
+                    parts.append(f"{m['severity_counts']['CRÍTICO']} erro(s) crítico(s)")
+                if m["deaths"] >= 10:
+                    parts.append(f"{m['deaths']} mortes")
                 if not parts:
                     parts.append(f"KDA {m['kda']}, {m['error_score']} pts de erro")
                 if td_pct >= 45:
@@ -1557,6 +1670,14 @@ def analyze_match_telemetry(
                 if m["error_score"] >= 35 or m["deaths"] >= 9:
                     parts.append(f"porém oscilou ({m['deaths']} mortes · {m['error_score']} pts erro)")
                 m["impact_reason"] = (", ".join(parts)).capitalize() + "."
+
+        # Ordena do MELHOR (#1) ao PIOR (#5) de forma 100% consistente com a % exibida!
+        if not won:
+            team_analysis.sort(key=lambda x: (x["impact_pct"], x["error_score"]))
+        else:
+            team_analysis.sort(key=lambda x: (-x["impact_pct"], x["error_score"]))
+        for idx, member in enumerate(team_analysis, start=1):
+            member["rank"] = idx
 
         best = team_analysis[0]
         worst = team_analysis[-1]
